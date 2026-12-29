@@ -1,0 +1,13 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+png = "0.18.1"
+rust-2048 = { path = ".." }
+wasm-bindgen-cli-support = "=0.2.131"
+
+[lints]
+workspace = true
