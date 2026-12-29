@@ -1,0 +1,58 @@
+[workspace]
+members = ["xtask"]
+
+[package]
+name = "rust-2048"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "=0.2.131"
+web-sys = { version = "0.3", features = [
+  "CanvasRenderingContext2d",
+  "CssStyleDeclaration",
+  "Document",
+  "VisibilityState",
+  "Element",
+  "Event",
+  "EventTarget",
+  "HtmlButtonElement",
+  "HtmlCanvasElement",
+  "HtmlElement",
+  "KeyboardEvent",
+  "Location",
+  "MediaQueryList",
+  "Navigator",
+  "Performance",
+  "MouseEvent",
+  "PointerEvent",
+  "ResizeObserver",
+  "RegistrationOptions",
+  "ServiceWorker",
+  "ServiceWorkerUpdateViaCache",
+  "ServiceWorkerContainer",
+  "ServiceWorkerRegistration",
+  "Storage",
+  "UiEvent",
+  "Window",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[lints]
+workspace = true
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
