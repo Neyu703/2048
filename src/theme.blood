@@ -1,0 +1,43 @@
+/// Palette: a warm near-black stage and a tile ramp from bone over blood red to gold.
+namespace blood2048
+
+pub const STAGE: u32 = 0x161011
+pub const PANEL: u32 = 0x2a1f21
+pub const PANEL_HOVER: u32 = 0x3b2b2e
+pub const PANEL_PRESSED: u32 = 0x4a363a
+pub const EMPTY_CELL: u32 = 0x3b2c2f
+pub const TEXT: u32 = 0xf5ece8
+pub const TEXT_MUTED: u32 = 0xbfa9a6
+/// Label of a button that does nothing at the moment.
+pub const DISABLED_INK: u32 = 0x8c787a
+pub const DARK_INK: u32 = 0x1c0b0d
+pub const LIGHT_INK: u32 = 0xfff6f3
+pub const ACCENT: u32 = 0xb3223a
+pub const ACCENT_HOVER: u32 = 0xc4304a
+pub const ACCENT_PRESSED: u32 = 0x951a2f
+
+@derive(Copy)
+pub struct TileColours {
+    pub fill: u32
+    pub ink: u32
+    /// Rim for the dark tiles, which would otherwise melt into the board.
+    pub rim: u32
+}
+
+pub fn tile_colours(value: u32) -> TileColours {
+    if value <= 2 { return TileColours { fill: 0xf3e9e2, ink: DARK_INK, rim: 0xf3e9e2 } }
+    if value == 4 { return TileColours { fill: 0xedcdbf, ink: DARK_INK, rim: 0xedcdbf } }
+    if value == 8 { return TileColours { fill: 0xf2a78d, ink: DARK_INK, rim: 0xf2a78d } }
+    if value == 16 { return TileColours { fill: 0xee8468, ink: DARK_INK, rim: 0xee8468 } }
+    if value == 32 { return TileColours { fill: 0xe4604f, ink: DARK_INK, rim: 0xe4604f } }
+    if value == 64 { return TileColours { fill: 0xc62f39, ink: LIGHT_INK, rim: 0xc62f39 } }
+    if value == 128 { return TileColours { fill: 0xa81e33, ink: LIGHT_INK, rim: 0xcb4a5c } }
+    if value == 256 { return TileColours { fill: 0x8c1430, ink: LIGHT_INK, rim: 0xc04058 } }
+    if value == 512 { return TileColours { fill: 0x72102d, ink: LIGHT_INK, rim: 0xb83a56 } }
+    if value == 1024 { return TileColours { fill: 0x560c28, ink: LIGHT_INK, rim: 0xb23454 } }
+    if value == 2048 { return TileColours { fill: 0xf5b942, ink: DARK_INK, rim: 0xffe0a0 } }
+    if value == 4096 { return TileColours { fill: 0xffd36b, ink: DARK_INK, rim: 0xfff0c4 } }
+    TileColours { fill: 0xfff0c4, ink: DARK_INK, rim: 0xf5b942 }
+}
+
+pub fn paint(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }

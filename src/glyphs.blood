@@ -1,0 +1,71 @@
+/// A stroke typeface for the digits, drawn on a canvas so the numbers look the same everywhere.
+namespace blood2048
+
+/// Each pair of characters is a point on a 4 by 6 grid; a space starts a new line.
+fn outline(digit: u8) -> str {
+    match digit {
+        0 => "103041453616050110"
+        1 => "112026 1636"
+        2 => "01103041420646"
+        3 => "01103041423313 334445361605"
+        4 => "3004044444 3036"
+        5 => "400003334445361605"
+        6 => "4130100105163645443303"
+        7 => "004016"
+        8 => "103041423313020110 1304051636454433"
+        _ => "0516364541301001021343"
+    }
+}
+
+/// Width of one digit cell plus the gap to the next, in grid units.
+const ADVANCE: f32 = 5.5
+
+@derive(Copy)
+pub struct Lettering {
+    /// Size of one grid unit across and down.
+    pub ux: f32
+    pub uy: f32
+    pub stroke: f32
+}
+
+pub fn lettering_width(digits: u64, l: Lettering) -> f32 {
+    if digits == 0 { return 0.0 }
+    (digits.to_f32() * ADVANCE - (ADVANCE - 4.0)) * l.ux + l.stroke
+}
+
+pub fn lettering_height(l: Lettering) -> f32 { 6.0 * l.uy + l.stroke }
+
+/// The largest lettering for `digits` digits inside `width` by `height`.
+pub fn fit_lettering(digits: u64, width: f32, height: f32) -> Lettering {
+    let units = digits.to_f32() * ADVANCE - (ADVANCE - 4.0)
+    let ux = std.num.min<f32>(height / 6.0, width / units)
+    // Long numbers get narrow, tall digits rather than tiny ones.
+    let uy = std.num.min<f32>(height / 6.0, ux * 1.5)
+    Lettering { ux, uy, stroke: std.num.max<f32>(1.6, ux * 1.15) }
+}
+
+/// Canvas coordinate of one grid digit.
+fn grid(text: str, at: u64) -> f32 {
+    let code: u8 = text.byte(at)
+    (code - '0').to_f32()
+}
+
+/// Paints the decimal digits of `text` from the top left corner of the canvas.
+pub fn paint_digits(mut c: ui.canvas.Ctx, text: str, l: Lettering, ink: ui.Color) {
+    let style = ui.canvas.StrokeStyle { width: l.stroke, ink, caps: ui.CAP_ROUND }
+    let half = l.stroke * 0.5
+    for d in 0..text.len() {
+        let code: u8 = text.byte(d)
+        let shape = outline(code - '0')
+        let left = half + d.to_f32() * ADVANCE * l.ux
+        loop (i: u64 = 0, joined: bool = false, x: f32 = 0.0, y: f32 = 0.0) {
+            if i >= shape.len() { break }
+            let lead: u8 = shape.byte(i)
+            if lead == ' ' { continue(i + 1, false, x, y) }
+            let nx = left + grid(shape, i) * l.ux
+            let ny = half + grid(shape, i + 1) * l.uy
+            if joined { c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(nx, ny), style) }
+            continue(i + 2, true, nx, ny)
+        }
+    }
+}

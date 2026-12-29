@@ -1,0 +1,224 @@
+/// The whole interface. `draw` only reads the session; `on` applies messages.
+namespace blood2048
+
+const SLIDE_MS: i64 = 110
+
+pub fn on(mut s: Session, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if s.apply(msg) {
+        cmds.after(std.time.millis(SLIDE_MS), Msg.Settle(s.turn))
+    }
+    cmds
+}
+
+pub fn draw(s: Session, mut v: ui.View<Msg>) {
+    bind_keys(mut v)
+    let width = v.width()
+    let height = v.height()
+    let l = layout(width, height)
+    let st = v.style(ui.Style { bg: .Some(paint(STAGE)) })
+    let root = ui.Box { style: st, w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: SPACE }
+    v.col("root", root) { v =>
+        v.on_drag({ e => swipe_message(e) })
+        if l.landscape {
+            v.row("wide", ui.Box { w: .Hug, gap: l.column_gap, align: .Center }) { v =>
+                v.col("side", ui.Box { w: .Fixed { pt: SIDEBAR_WIDTH }, gap: SPACE + 4.0, align: .Center }) { v =>
+                    wordmark(mut v, 48.0)
+                    scores(mut v, s, SIDEBAR_WIDTH)
+                    actions(mut v, s, SIDEBAR_WIDTH)
+                }
+                board(mut v, s, l)
+            }
+        } else {
+            v.row("head", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: HEADER_HEIGHT }, justify: .SpaceBetween, align: .Center }) { v =>
+                wordmark(mut v, 36.0)
+                scores(mut v, s, std.num.clamp<f32>(l.board * 0.54, 152.0, 224.0))
+            }
+            actions(mut v, s, l.board)
+            board(mut v, s, l)
+            if l.hint { note(mut v, "hint", "Swipe, arrow keys or WASD", 14.0, TEXT_MUTED) }
+        }
+    }
+}
+
+fn swipe_message(e: ui.DragEvent) -> Option<Msg> {
+    if !(e.kind is .End) { return .None }
+    if swipe(e.x - e.start_x, e.y - e.start_y) is .Some(dir) {
+        .Some(.Move(dir))
+    } else {
+        .None
+    }
+}
+
+/// Binds a letter in both cases; the host turns the arrow keys into WASD.
+fn bind_letter(mut v: ui.View<Msg>, lower: u32, msg: Msg) {
+    let upper = lower - 32
+    v.key(.Char { ch: lower }, ui.Mods {}, msg)
+    v.key(.Char { ch: upper }, ui.Mods {}, msg)
+    v.key(.Char { ch: upper }, ui.Mods { shift: true }, msg)
+}
+
+fn bind_keys(mut v: ui.View<Msg>) {
+    bind_letter(mut v, 'w', .Move(.Up))
+    bind_letter(mut v, 'a', .Move(.Left))
+    bind_letter(mut v, 's', .Move(.Down))
+    bind_letter(mut v, 'd', .Move(.Right))
+    bind_letter(mut v, 'r', .NewGame)
+    bind_letter(mut v, 'u', .Undo)
+}
+
+fn note(mut v: ui.View<Msg>, key: str, text: str, size: f32, ink: u32) {
+    let st = v.style(ui.Style { font: ui.Font.aligned(size, ui.FACE_MEDIUM, .Center), color: .Some(paint(ink)) })
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+fn wordmark(mut v: ui.View<Msg>, height: f32) {
+    let l = Lettering { ux: height / 7.0, uy: height / 6.6, stroke: height / 6.0 }
+    let size = ui.Size { w: lettering_width(4, l), h: lettering_height(l) }
+    v.canvas("wordmark", size) { c, _ => paint_digits(mut c, "2048", l, paint(ACCENT_HOVER)) }
+    v.describe_label("2048")
+}
+
+fn score_box(mut v: ui.View<Msg>, key: str, label: str, value: u64, width: f32) {
+    let st = v.style(ui.Style { bg: .Some(paint(PANEL)), radius: 8.0, pad: ui.Insets.xy(4.0, 6.0) })
+    v.col(key, ui.Box { style: st, w: .Fixed { pt: width }, h: .Fixed { pt: HEADER_HEIGHT }, align: .Center, justify: .Center, gap: 2.0 }) { v =>
+        note(mut v, "label", label, 12.0, TEXT_MUTED)
+        let text = "$value"
+        let size = std.num.min<f32>(21.0, (width - 12.0) / (0.68 * text.len().to_f32()))
+        let value_st = v.style(ui.Style { font: ui.Font.aligned(size, ui.FACE_BOLD, .Center), color: .Some(paint(TEXT)) })
+        v.text_box("value", text, .Fill, .Hug, value_st)
+    }
+}
+
+fn scores(mut v: ui.View<Msg>, s: Session, width: f32) {
+    let each = (width - 8.0) * 0.5
+    v.row("scores", ui.Box { w: .Hug, gap: 8.0 }) { v =>
+        score_box(mut v, "score", "Score", s.game.score, each)
+        score_box(mut v, "best", "Best", s.best, each)
+    }
+}
+
+@derive(Copy)
+struct Face {
+    fill: u32
+    hover: u32
+    pressed: u32
+}
+
+fn quiet_face() -> Face { Face { fill: PANEL, hover: PANEL_HOVER, pressed: PANEL_PRESSED } }
+/// On the dark overlay the quiet button needs a lighter fill to stand out.
+fn solid_face() -> Face { Face { fill: PANEL_HOVER, hover: PANEL_PRESSED, pressed: PANEL } }
+fn loud_face() -> Face { Face { fill: ACCENT, hover: ACCENT_HOVER, pressed: ACCENT_PRESSED } }
+
+/// A button; disabled ones keep their place but send nothing.
+fn button(mut v: ui.View<Msg>, key: str, label: str, width: f32, face: Face, enabled: bool, msg: Msg) {
+    let font = ui.Font.aligned(16.0, ui.FACE_SEMIBOLD, .Center)
+    let id = v.scope_id().child(key)
+    if !enabled {
+        // Opaque and hollow: nothing behind may shine through.
+        let st = v.style(ui.Style { bg: .Some(paint(STAGE)), border_w: 2.0, border: .Some(paint(face.fill)), radius: 8.0, pad: ui.Insets.xy(0.0, 14.0) })
+        v.col(key, ui.Box { style: st, w: .Fixed { pt: width }, h: .Fixed { pt: BUTTON_HEIGHT } }) { v =>
+            v.describe(ui.DISABLED, "")
+            note(mut v, "label", label, 16.0, DISABLED_INK)
+        }
+        return
+    }
+    let st = v.style(ui.Style {
+        font
+        bg: .Some(paint(face.fill))
+        hover_bg: .Some(paint(face.hover))
+        pressed_bg: .Some(paint(face.pressed))
+        color: .Some(paint(LIGHT_INK))
+        radius: 8.0
+        focus_for: id
+    })
+    v.button_box(key, label, .Fixed { pt: width }, .Fixed { pt: BUTTON_HEIGHT }, st, msg)
+}
+
+fn actions(mut v: ui.View<Msg>, s: Session, width: f32) {
+    let each = (width - 8.0) * 0.5
+    v.row("actions", ui.Box { w: .Hug, gap: 8.0 }) { v =>
+        button(mut v, "new", "New game", each, loud_face(), true, .NewGame)
+        button(mut v, "undo", "Undo", each, quiet_face(), s.previous.is_some(), .Undo)
+    }
+}
+
+/// A full-board layer holding one box `size` wide at (`x`, `y`).
+fn layer(l: Layout, x: f32, y: f32) -> ui.Box {
+    ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: l.board }, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }
+}
+
+fn offset(l: Layout, index: f32) -> f32 { l.gap + index * (l.tile + l.gap) }
+
+fn board(mut v: ui.View<Msg>, s: Session, l: Layout) {
+    let side: ui.Sizing = .Fixed { pt: l.board }
+    v.stack("board", ui.Box { w: side, h: side }) { v =>
+        let back = v.style(ui.Style { bg: .Some(paint(PANEL)), radius: l.gap * 2.0 })
+        v.rect("back", ui.Box { style: back, w: side, h: side })
+        let hole = v.style(ui.Style { bg: .Some(paint(EMPTY_CELL)), radius: l.gap })
+        let cell: ui.Sizing = .Fixed { pt: l.tile }
+        for i in 0..CELLS {
+            v.col_at("hole", i, layer(l, offset(l, (i % SIDE).to_f32()), offset(l, (i / SIDE).to_f32()))) { v =>
+                v.rect("cell", ui.Box { style: hole, w: cell, h: cell })
+            }
+        }
+        for g in 0..s.ghost_count {
+            tile(mut v, s, l, s.ghosts[g].tile, s.ghosts[g].to)
+        }
+        for i in 0..CELLS {
+            if s.game.cells[i].value != 0 { tile(mut v, s, l, s.game.cells[i], i) }
+        }
+        match status(s.game) {
+            Status.Won => overlay(mut v, s, l, "You made 2048")
+            Status.Over => overlay(mut v, s, l, "No moves left")
+            Status.Playing => {}
+        }
+    }
+}
+
+fn tile(mut v: ui.View<Msg>, s: Session, l: Layout, t: Tile, at: u64) {
+    // Springs run in grid units, so resizing the window never makes tiles slide.
+    let column = v.spring("x${t.id}", (at % SIDE).to_f32(), motion.LEAD)
+    let row = v.spring("y${t.id}", (at / SIDE).to_f32(), motion.LEAD)
+    let appearing = s.settling && t.id > s.settled_id
+    let scale = v.spring("p${t.id}", if appearing { 0.6 } else { 1.0 }, motion.POP)
+    let colours = tile_colours(t.value)
+    let st = v.style(ui.Style {
+        bg: .Some(paint(colours.fill))
+        border_w: 2.0
+        border: .Some(paint(colours.rim))
+        radius: l.gap
+        scale
+        opacity: if appearing { 0.0 } else { 1.0 }
+    })
+    v.col_at("tile", t.id.to_u64(), layer(l, offset(l, column), offset(l, row))) { v =>
+        let size: ui.Sizing = .Fixed { pt: l.tile }
+        v.col("face", ui.Box { style: st, w: size, h: size, align: .Center, justify: .Center }) { v =>
+            let text = "${t.value}"
+            let lettering = fit_lettering(text.len(), l.tile * 0.74, l.tile * 0.36)
+            let box = ui.Size { w: lettering_width(text.len(), lettering), h: lettering_height(lettering) }
+            let ink = paint(colours.ink)
+            v.canvas("number", box) { c, _ => paint_digits(mut c, text, lettering, ink) }
+            v.describe_label(text)
+        }
+    }
+}
+
+fn overlay(mut v: ui.View<Msg>, s: Session, l: Layout, title: str) {
+    let size: ui.Sizing = .Fixed { pt: l.board }
+    // Its own layer, so no tile is painted over it.
+    let shade = v.style(ui.Style { bg: .Some(paint(STAGE).with_alpha(0.92)), radius: l.gap * 2.0, fade_enter: true, overlay: true })
+    let each = std.num.min<f32>(176.0, (l.board - 3.0 * SPACE) * 0.5)
+    v.col("overlay", ui.Box { style: shade, w: size, h: size, align: .Center, justify: .Center, gap: SPACE }) { v =>
+        note(mut v, "title", title, std.num.min<f32>(30.0, l.board * 0.09), TEXT)
+        note(mut v, "final", "Score ${s.game.score}", 16.0, TEXT_MUTED)
+        v.row("choices", ui.Box { w: .Hug, gap: SPACE }) { v =>
+            if status(s.game) == .Won {
+                button(mut v, "go", "Keep going", each, loud_face(), true, .KeepGoing)
+                button(mut v, "again", "New game", each, solid_face(), true, .NewGame)
+            } else {
+                button(mut v, "again", "New game", each, loud_face(), true, .NewGame)
+                button(mut v, "back", "Undo", each, solid_face(), s.previous.is_some(), .Undo)
+            }
+        }
+    }
+}
