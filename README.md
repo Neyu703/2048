@@ -6,7 +6,7 @@
 
 Swipe, or use the arrow keys or WASD. `R` starts a new game, `U` undoes the last move.
 On an iPhone, "Add to Home Screen" in Safari opens it full screen like an app.
-Add `?log` to the address to get a button that copies device diagnostics to the clipboard.
+Add `?log` to the address to get a button that shares a short diagnostics report (or copies it).
 The board and your best score stay in your browser.
 
 ## What is where

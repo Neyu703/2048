@@ -12,7 +12,7 @@ addEventListener('keydown', (event) => {
   event.target.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: event.repeat, bubbles: true, cancelable: true }))
 }, true)
 
-// The host's WebGPU path copies its canvas into a 2D one, which drops frames on iOS. Canvas 2D is reliable.
+// The host's WebGPU path copies its canvas into a 2D one and broke rendering on an iPhone. Canvas 2D works there.
 Object.defineProperty(navigator, 'gpu', { value: undefined })
 
 // The host keeps its Wasm instance private; wrap it to move the save string in and out of storage.
