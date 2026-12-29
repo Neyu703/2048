@@ -106,8 +106,22 @@ test "a drag across the screen is a move, a tap is not" {
     assert app.model.turn == 0
     frame(mut app, 30, ui.engine.EV_DOWN, 4800, 3200)
     frame(mut app, 40, ui.engine.EV_MOVE, 1600, 3200)
-    frame(mut app, 50, ui.engine.EV_UP, 1600, 3200)
+    // Already moved while the finger is still down, and only once.
     assert app.model.turn == 1
+    frame(mut app, 45, ui.engine.EV_MOVE, 4800, 6400)
+    frame(mut app, 50, ui.engine.EV_UP, 4800, 6400)
+    assert app.model.turn == 1
+}
+
+test "a second swipe during the slide is not lost" {
+    let app = open_with(428.0, 926.0, TWO_TWOS)
+    frame(mut app, 10, ui.engine.EV_DOWN, 3200, 9600)
+    frame(mut app, 12, ui.engine.EV_MOVE, 3200, 12800)
+    frame(mut app, 14, ui.engine.EV_UP, 3200, 12800)
+    frame(mut app, 20, ui.engine.EV_DOWN, 1600, 9600)
+    frame(mut app, 22, ui.engine.EV_MOVE, 4800, 9600)
+    frame(mut app, 24, ui.engine.EV_UP, 4800, 9600)
+    assert app.model.turn == 2
 }
 
 test "the win and game over screens draw at every size" {

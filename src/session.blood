@@ -4,6 +4,10 @@ namespace blood2048
 @derive(Copy)
 pub enum Msg {
     Move(Dir)
+    /// A finger or the mouse button went down.
+    Touch
+    /// The current gesture travelled far enough; it moves only once.
+    Swipe(Dir)
     Undo
     NewGame
     KeepGoing
@@ -26,6 +30,8 @@ pub struct Session {
     pub entropy: u64 = 0
     /// False until the first frame or a saved game has supplied a board.
     pub started: bool = false
+    /// The current gesture has already moved.
+    pub swiped: bool = false
 }
 
 pub fn Session.blank() -> Session {
@@ -74,6 +80,11 @@ fn move_tiles(mut s: Session, dir: Dir) -> bool {
 pub fn Session.apply(mut s: Session, msg: Msg) -> bool {
     match msg {
         Msg.Move(dir) => return move_tiles(mut s, dir)
+        Msg.Touch => s.swiped = false
+        Msg.Swipe(dir) => {
+            s.swiped = true
+            return move_tiles(mut s, dir)
+        }
         Msg.Settle(turn) => {
             if turn == s.turn { land(mut s) }
         }

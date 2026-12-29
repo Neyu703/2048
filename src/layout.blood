@@ -1,12 +1,15 @@
 /// Where everything goes for a viewport, so the page never scrolls.
 namespace blood2048
 
-pub const BUTTON_HEIGHT: f32 = 48.0
+pub const BUTTON_HEIGHT: f32 = 56.0
 /// Height of the title and score row in portrait.
 pub const HEADER_HEIGHT: f32 = 56.0
 pub const SPACE: f32 = 12.0
 pub const SIDEBAR_WIDTH: f32 = 208.0
 const MAX_BOARD: f32 = 560.0
+const HINT_HEIGHT: f32 = 36.0
+/// Travel before a gesture counts as a swipe.
+const SWIPE_DISTANCE: f32 = 20.0
 
 @derive(Copy)
 pub struct Layout {
@@ -16,6 +19,9 @@ pub struct Layout {
     pub tile: f32
     /// Space between the sidebar and the board in landscape.
     pub column_gap: f32
+    /// Space above the header in portrait; more than below, so the buttons sit near the thumb.
+    pub top: f32
+    pub title: f32
     /// Whether there is room for the controls hint.
     pub hint: bool
 }
@@ -30,13 +36,17 @@ pub fn layout(width: f32, height: f32) -> Layout {
     }
     let board = std.num.clamp<f32>(room, 120.0, MAX_BOARD)
     let gap = board * 0.025
+    let hint = !landscape && height - stacked - board >= HINT_HEIGHT
+    let content = stacked - 2.0 * SPACE + board + (if hint { HINT_HEIGHT } else { 0.0 })
     Layout {
+        top: std.num.max<f32>(SPACE, (height - content) * 0.6)
+        title: if board >= 390.0 { 54.0 } else if board >= 340.0 { 44.0 } else { 36.0 }
         landscape
         board
         gap
         tile: (board - 5.0 * gap) / 4.0
         column_gap: std.num.clamp<f32>(width - SIDEBAR_WIDTH - board - 2.0 * SPACE, SPACE, 3.0 * SPACE)
-        hint: !landscape && height - stacked - board >= 36.0
+        hint
     }
 }
 
@@ -44,7 +54,7 @@ pub fn layout(width: f32, height: f32) -> Layout {
 pub fn swipe(dx: f32, dy: f32) -> Option<Dir> {
     let ax = if dx < 0.0 { -dx } else { dx }
     let ay = if dy < 0.0 { -dy } else { dy }
-    if ax < 24.0 && ay < 24.0 { return .None }
+    if ax < SWIPE_DISTANCE && ay < SWIPE_DISTANCE { return .None }
     if ax > ay {
         .Some(if dx < 0.0 { Dir.Left } else { Dir.Right })
     } else {

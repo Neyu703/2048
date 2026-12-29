@@ -1,7 +1,7 @@
 /// The whole interface. `draw` only reads the session; `on` applies messages.
 namespace blood2048
 
-const SLIDE_MS: i64 = 110
+const SLIDE_MS: i64 = 120
 
 pub fn on(mut s: Session, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if s.apply(msg) {
@@ -16,9 +16,14 @@ pub fn draw(s: Session, mut v: ui.View<Msg>) {
     let height = v.height()
     let l = layout(width, height)
     let st = v.style(ui.Style { bg: .Some(paint(STAGE)) })
-    let root = ui.Box { style: st, w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: SPACE }
+    let justify: ui.Justify = if l.landscape { .Center } else { .Start }
+    let top: f32 = if l.landscape { 0.0 } else { l.top }
+    let root = ui.Box {
+        style: st, w: .Fill, h: .Fill, align: .Center, justify, gap: SPACE
+        pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 }
+    }
     v.col("root", root) { v =>
-        v.on_drag({ e => swipe_message(e) })
+        v.on_drag({ e => swipe_message(e, s.swiped) })
         if l.landscape {
             v.row("wide", ui.Box { w: .Hug, gap: l.column_gap, align: .Center }) { v =>
                 v.col("side", ui.Box { w: .Fixed { pt: SIDEBAR_WIDTH }, gap: SPACE + 4.0, align: .Center }) { v =>
@@ -30,20 +35,22 @@ pub fn draw(s: Session, mut v: ui.View<Msg>) {
             }
         } else {
             v.row("head", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: HEADER_HEIGHT }, justify: .SpaceBetween, align: .Center }) { v =>
-                wordmark(mut v, 36.0)
+                wordmark(mut v, l.title)
                 scores(mut v, s, std.num.clamp<f32>(l.board * 0.54, 152.0, 224.0))
             }
-            actions(mut v, s, l.board)
             board(mut v, s, l)
-            if l.hint { note(mut v, "hint", "Swipe, arrow keys or WASD", 14.0, TEXT_MUTED) }
+            actions(mut v, s, l.board)
+            if l.hint { note(mut v, "hint", "Swipe to join the tiles", 15.0, TEXT_MUTED) }
         }
     }
 }
 
-fn swipe_message(e: ui.DragEvent) -> Option<Msg> {
-    if !(e.kind is .End) { return .None }
+/// Moves as soon as the gesture is long enough, without waiting for the finger to lift.
+fn swipe_message(e: ui.DragEvent, swiped: bool) -> Option<Msg> {
+    if e.kind is .Start { return .Some(.Touch) }
+    if swiped || e.kind is .Cancel { return .None }
     if swipe(e.x - e.start_x, e.y - e.start_y) is .Some(dir) {
-        .Some(.Move(dir))
+        .Some(.Swipe(dir))
     } else {
         .None
     }
@@ -115,8 +122,8 @@ fn button(mut v: ui.View<Msg>, key: str, label: str, width: f32, face: Face, ena
     let id = v.scope_id().child(key)
     if !enabled {
         // Opaque and hollow: nothing behind may shine through.
-        let st = v.style(ui.Style { bg: .Some(paint(STAGE)), border_w: 2.0, border: .Some(paint(face.fill)), radius: 8.0, pad: ui.Insets.xy(0.0, 14.0) })
-        v.col(key, ui.Box { style: st, w: .Fixed { pt: width }, h: .Fixed { pt: BUTTON_HEIGHT } }) { v =>
+        let st = v.style(ui.Style { bg: .Some(paint(STAGE)), border_w: 2.0, border: .Some(paint(face.fill)), radius: 8.0 })
+        v.col(key, ui.Box { style: st, w: .Fixed { pt: width }, h: .Fixed { pt: BUTTON_HEIGHT }, justify: .Center }) { v =>
             v.describe(ui.DISABLED, "")
             note(mut v, "label", label, 16.0, DISABLED_INK)
         }
@@ -175,12 +182,21 @@ fn board(mut v: ui.View<Msg>, s: Session, l: Layout) {
     }
 }
 
+fn is_merge(s: Session, at: u64) -> bool {
+    for g in 0..s.ghost_count {
+        if s.ghosts[g].to == at { return true }
+    }
+    false
+}
+
 fn tile(mut v: ui.View<Msg>, s: Session, l: Layout, t: Tile, at: u64) {
     // Springs run in grid units, so resizing the window never makes tiles slide.
     let column = v.spring("x${t.id}", (at % SIDE).to_f32(), motion.LEAD)
     let row = v.spring("y${t.id}", (at / SIDE).to_f32(), motion.LEAD)
     let appearing = s.settling && t.id > s.settled_id
-    let scale = v.spring("p${t.id}", if appearing { 0.6 } else { 1.0 }, motion.POP)
+    // A merged tile starts oversized and settles (a pop); a fresh one grows from small.
+    let start: f32 = if is_merge(s, at) { 1.18 } else { 0.4 }
+    let scale = v.spring("p${t.id}", if appearing { start } else { 1.0 }, motion.POP)
     let colours = tile_colours(t.value)
     let st = v.style(ui.Style {
         bg: .Some(paint(colours.fill))
