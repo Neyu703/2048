@@ -20,7 +20,7 @@ fn distance(s: blood2048.Segment, px: f32, py: f32) -> f32 {
 fn strokes(size: f32) -> (Vec<blood2048.Segment>, f32) {
     let unit = size / 17.0
     let l = blood2048.Lettering { ux: unit, uy: unit * 0.9, stroke: unit * 1.25 }
-    let left = (size - blood2048.lettering_width(2, l)) * 0.5
+    let left = (size - blood2048.lettering_width("20", l)) * 0.5
     let height = blood2048.lettering_height(l)
     let top = (size - 2.0 * height - unit) * 0.5
     let out: Vec<blood2048.Segment> = []

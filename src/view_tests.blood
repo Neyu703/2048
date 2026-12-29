@@ -39,6 +39,8 @@ test "the board always fits the viewport" {
     assert !layout(390.0, 844.0).landscape
     assert layout(390.0, 844.0).hint
     assert !layout(320.0, 480.0).hint
+    assert layout(428.0, 926.0).tall
+    assert !layout(428.0, 740.0).tall
 }
 
 test "swipes follow the dominant axis and ignore taps" {
@@ -50,12 +52,25 @@ test "swipes follow the dominant axis and ignore taps" {
 }
 
 test "lettering stays inside its box" {
-    for digits in 1..=10u64 {
-        let l = fit_lettering(digits, 48.0, 24.0)
-        assert lettering_width(digits, l) <= 48.0 + l.stroke + 0.01
+    let numbers: [str; 5] = ["2", "16", "128", "2048", "1073741824"]
+    for i in 0..5u64 {
+        let l = fit_lettering(numbers[i], 48.0, 24.0)
+        assert lettering_width(numbers[i], l) <= 48.0 + l.stroke + 0.01
         assert lettering_height(l) <= 24.0 + l.stroke + 0.01
     }
-    assert lettering_width(0, fit_lettering(1, 48.0, 24.0)) == 0.0
+    assert lettering_width("", fit_lettering("2", 48.0, 24.0)) == 0.0
+}
+
+test "a narrow 1 leaves no empty columns" {
+    let l = Lettering { ux: 1.0, uy: 1.0, stroke: 0.0 }
+    let left: f32 = 100.0
+    let right: f32 = 0.0
+    for s in segments("16", l) {
+        left = std.num.min<f32>(left, std.num.min<f32>(s.x1, s.x2))
+        right = std.num.max<f32>(right, std.num.max<f32>(s.x1, s.x2))
+    }
+    assert left == 0.0
+    assert right == lettering_width("16", l)
 }
 
 /// The same parts the wasm exports keep behind a handle.

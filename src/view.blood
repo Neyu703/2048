@@ -15,11 +15,11 @@ pub fn draw(s: Session, mut v: ui.View<Msg>) {
     let width = v.width()
     let height = v.height()
     let l = layout(width, height)
-    let st = v.style(ui.Style { bg: .Some(paint(STAGE)) })
     let justify: ui.Justify = if l.landscape { .Center } else { .Start }
     let top: f32 = if l.landscape { 0.0 } else { l.top }
+    // No stage quad: the page already has this colour, and filling the screen costs every frame.
     let root = ui.Box {
-        style: st, w: .Fill, h: .Fill, align: .Center, justify, gap: SPACE
+        w: .Fill, h: .Fill, align: .Center, justify, gap: SPACE
         pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 }
     }
     v.col("root", root) { v =>
@@ -34,14 +34,29 @@ pub fn draw(s: Session, mut v: ui.View<Msg>) {
                 board(mut v, s, l)
             }
         } else {
-            v.row("head", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: HEADER_HEIGHT }, justify: .SpaceBetween, align: .Center }) { v =>
-                wordmark(mut v, l.title)
-                scores(mut v, s, std.num.clamp<f32>(l.board * 0.54, 152.0, 224.0))
+            if l.tall {
+                v.col("head", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: TALL_HEADER_HEIGHT }, align: .Center, justify: .SpaceBetween }) { v =>
+                    wordmark(mut v, l.title)
+                    scores(mut v, s, l.board)
+                }
+            } else {
+                v.row("head", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: HEADER_HEIGHT }, justify: .SpaceBetween, align: .Center }) { v =>
+                    wordmark(mut v, l.title)
+                    scores(mut v, s, std.num.clamp<f32>(l.board * 0.54, 152.0, 224.0))
+                }
             }
             board(mut v, s, l)
             actions(mut v, s, l.board)
-            if l.hint { note(mut v, "hint", "Swipe to join the tiles", 15.0, TEXT_MUTED) }
+            if l.hint { hint(mut v, s, l) }
         }
+    }
+}
+
+/// Shown until the first move; its space stays, so nothing jumps.
+fn hint(mut v: ui.View<Msg>, s: Session, l: Layout) {
+    let text = if s.turn == 0 { "Swipe to move" } else { "" }
+    v.col("tip", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: HINT_HEIGHT }, justify: .Center }) { v =>
+        note(mut v, "hint", text, 15.0, TEXT_MUTED)
     }
 }
 
@@ -80,7 +95,7 @@ fn note(mut v: ui.View<Msg>, key: str, text: str, size: f32, ink: u32) {
 
 fn wordmark(mut v: ui.View<Msg>, height: f32) {
     let l = Lettering { ux: height / 7.0, uy: height / 6.6, stroke: height / 6.0 }
-    let size = ui.Size { w: lettering_width(4, l), h: lettering_height(l) }
+    let size = ui.Size { w: lettering_width("2048", l), h: lettering_height(l) }
     v.canvas("wordmark", size) { c, _ => paint_digits(mut c, "2048", l, paint(ACCENT_HOVER)) }
     v.describe_label("2048")
 }
@@ -144,7 +159,7 @@ fn button(mut v: ui.View<Msg>, key: str, label: str, width: f32, face: Face, ena
 fn actions(mut v: ui.View<Msg>, s: Session, width: f32) {
     let each = (width - 8.0) * 0.5
     v.row("actions", ui.Box { w: .Hug, gap: 8.0 }) { v =>
-        button(mut v, "new", "New game", each, loud_face(), true, .NewGame)
+        button(mut v, "new", "New game", each, quiet_face(), true, .NewGame)
         button(mut v, "undo", "Undo", each, quiet_face(), s.previous.is_some(), .Undo)
     }
 }
@@ -210,8 +225,10 @@ fn tile(mut v: ui.View<Msg>, s: Session, l: Layout, t: Tile, at: u64) {
         let size: ui.Sizing = .Fixed { pt: l.tile }
         v.col("face", ui.Box { style: st, w: size, h: size, align: .Center, justify: .Center }) { v =>
             let text = "${t.value}"
-            let lettering = fit_lettering(text.len(), l.tile * 0.74, l.tile * 0.36)
-            let box = ui.Size { w: lettering_width(text.len(), lettering), h: lettering_height(lettering) }
+            // One and two digits have width to spare, so they stand taller.
+            let tall: f32 = if text.len() <= 2 { 0.46 } else { 0.38 }
+            let lettering = fit_lettering(text, l.tile * 0.74, l.tile * tall)
+            let box = ui.Size { w: lettering_width(text, lettering), h: lettering_height(lettering) }
             let ink = paint(colours.ink)
             v.canvas("number", box) { c, _ => paint_digits(mut c, text, lettering, ink) }
             v.describe_label(text)

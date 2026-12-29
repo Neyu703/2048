@@ -17,8 +17,27 @@ fn outline(digit: u8) -> str {
     }
 }
 
-/// Width of one digit cell plus the gap to the next, in grid units.
-const ADVANCE: f32 = 5.5
+/// Space between two digits, in grid units.
+const GAP: f32 = 2.0
+
+/// Empty grid columns left of a digit, and the columns it covers. Only the 1 is narrow;
+/// trimming it keeps numbers such as 16 optically centred.
+fn trim(digit: u8) -> f32 { if digit == 1 { 1.0 } else { 0.0 } }
+fn columns(digit: u8) -> f32 { if digit == 1 { 2.0 } else { 4.0 } }
+
+fn digit_at(text: str, at: u64) -> u8 {
+    let code: u8 = text.byte(at)
+    code - '0'
+}
+
+/// Width of the decimal number `text` in grid units.
+fn units(text: str) -> f32 {
+    let total: f32 = 0.0
+    for d in 0..text.len() {
+        total += columns(digit_at(text, d)) + (if d > 0 { GAP } else { 0.0 })
+    }
+    total
+}
 
 @derive(Copy)
 pub struct Lettering {
@@ -28,20 +47,19 @@ pub struct Lettering {
     pub stroke: f32
 }
 
-pub fn lettering_width(digits: u64, l: Lettering) -> f32 {
-    if digits == 0 { return 0.0 }
-    (digits.to_f32() * ADVANCE - (ADVANCE - 4.0)) * l.ux + l.stroke
+pub fn lettering_width(text: str, l: Lettering) -> f32 {
+    if text.is_empty() { return 0.0 }
+    units(text) * l.ux + l.stroke
 }
 
 pub fn lettering_height(l: Lettering) -> f32 { 6.0 * l.uy + l.stroke }
 
-/// The largest lettering for `digits` digits inside `width` by `height`.
-pub fn fit_lettering(digits: u64, width: f32, height: f32) -> Lettering {
-    let units = digits.to_f32() * ADVANCE - (ADVANCE - 4.0)
-    let ux = std.num.min<f32>(height / 6.0, width / units)
+/// The largest lettering for `text` inside `width` by `height`.
+pub fn fit_lettering(text: str, width: f32, height: f32) -> Lettering {
+    let ux = std.num.min<f32>(height / 6.0, width / units(text))
     // Long numbers get narrow, tall digits rather than tiny ones.
     let uy = std.num.min<f32>(height / 6.0, ux * 1.5)
-    Lettering { ux, uy, stroke: std.num.max<f32>(1.6, ux * 1.15) }
+    Lettering { ux, uy, stroke: std.num.max<f32>(1.6, ux * 1.05) }
 }
 
 /// Canvas coordinate of one grid digit.
@@ -62,10 +80,12 @@ pub struct Segment {
 pub fn segments(text: str, l: Lettering) -> Vec<Segment> {
     let out: Vec<Segment> = []
     let half = l.stroke * 0.5
+    let pen: f32 = 0.0
     for d in 0..text.len() {
-        let code: u8 = text.byte(d)
-        let shape = outline(code - '0')
-        let left = half + d.to_f32() * ADVANCE * l.ux
+        let digit = digit_at(text, d)
+        let shape = outline(digit)
+        let left = half + (pen - trim(digit)) * l.ux
+        pen += columns(digit) + GAP
         loop (i: u64 = 0, joined: bool = false, x: f32 = 0.0, y: f32 = 0.0) {
             if i >= shape.len() { break }
             let lead: u8 = shape.byte(i)
