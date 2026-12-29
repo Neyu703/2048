@@ -435,19 +435,25 @@ fn install_worker(ui: &Shared) -> Result {
       return;
     };
     let registration: ServiceWorkerRegistration = registration.unchecked_into();
+    // Registering a known worker does not look for a new one by itself.
+    look_for_update(&registration);
     // A home screen app may stay open for days, so it asks again whenever it comes back.
     let page = document.clone();
     let _ = listen(&page, "visibilitychange", move |_: Event| {
-      if document.visibility_state() == VisibilityState::Visible
-        && let Ok(update) = registration.update()
-      {
-        spawn_local(async move {
-          let _ = update.await;
-        });
+      if document.visibility_state() == VisibilityState::Visible {
+        look_for_update(&registration);
       }
     });
   });
   Ok(())
+}
+
+fn look_for_update(registration: &ServiceWorkerRegistration) {
+  if let Ok(update) = registration.update() {
+    spawn_local(async move {
+      let _ = update.await;
+    });
+  }
 }
 
 #[wasm_bindgen(start)]
