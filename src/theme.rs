@@ -14,6 +14,7 @@ pub const DISABLED_INK: Rgb = 0x8a7b70;
 pub const DARK_INK: Rgb = 0x1a0f08;
 pub const LIGHT_INK: Rgb = 0xfff7f0;
 pub const WORDMARK: Rgb = 0xd9622b;
+pub const WORDMARK_ACTIVE: Rgb = 0xf08a55;
 pub const ACCENT: Rgb = 0xb7410e;
 pub const ACCENT_HOVER: Rgb = 0xc24a15;
 pub const ACCENT_PRESSED: Rgb = 0x96340a;

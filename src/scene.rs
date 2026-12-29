@@ -4,16 +4,21 @@ use crate::anim::{Motion, Pose};
 use crate::game::{CELLS, SIDE, Status};
 use crate::glyphs::{Lettering, Point};
 use crate::layout::{Layout, Rect};
+use crate::meter::Readout;
 use crate::session::Session;
 use crate::theme::{self, Rgb};
 
 const RADIUS: f64 = 8.0;
+/// Smallest comfortable height for a finger.
+const TOUCH: f64 = 44.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
   NewGame,
   Undo,
   KeepGoing,
+  /// Shows or hides the performance figures.
+  Meter,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,12 +96,13 @@ pub struct Pointer {
   pub pressed: Option<Action>,
 }
 
-pub fn controls(session: &Session, layout: &Layout) -> [Control; 2] {
+pub fn controls(session: &Session, layout: &Layout) -> [Control; 3] {
   let control = |action, rect, face| {
     let (label, enabled) = match action {
       Action::NewGame => ("New game", true),
       Action::Undo => ("Undo", session.previous.is_some()),
       Action::KeepGoing => ("Keep going", true),
+      Action::Meter => ("2048. Performance figures", true),
     };
     Control {
       action,
@@ -107,7 +113,7 @@ pub fn controls(session: &Session, layout: &Layout) -> [Control; 2] {
     }
   };
   let ([left, right], [first, second]) = (layout.actions, layout.choices);
-  match session.game.status() {
+  let [one, two] = match session.game.status() {
     Status::Playing => [
       control(Action::NewGame, left, QUIET),
       control(Action::Undo, right, QUIET),
@@ -120,7 +126,9 @@ pub fn controls(session: &Session, layout: &Layout) -> [Control; 2] {
       control(Action::NewGame, first, LOUD),
       control(Action::Undo, second, SOLID),
     ],
-  }
+  };
+  let title = control(Action::Meter, layout.title.at_least(TOUCH), QUIET);
+  [one, two, title]
 }
 
 pub const fn headline(status: Status) -> Option<&'static str> {
@@ -189,6 +197,21 @@ fn button(control: &Control, pointer: Pointer) -> Vec<Shape> {
   vec![rect(control.rect, RADIUS, fill), label(theme::LIGHT_INK)]
 }
 
+fn figures(layout: &Layout, readout: &Readout) -> Vec<Shape> {
+  let note = layout.note;
+  let rows = readout.len().div_ceil(layout.columns);
+  let (w, h) = (note.w / layout.columns as f64, note.h / rows as f64);
+  let cell = |(i, (label, value)): (usize, &(&str, String))| {
+    let x = note.x + ((i % layout.columns) as f64 + 0.5) * w;
+    let y = note.y + ((i / layout.columns) as f64 + 0.5) * h;
+    [
+      text(*label, (x, y - 9.0), 12.0, 500, theme::TEXT_MUTED),
+      text(value, (x, y + 8.0), 14.0, 600, theme::TEXT),
+    ]
+  };
+  readout.iter().enumerate().flat_map(cell).collect()
+}
+
 fn tile(layout: &Layout, pose: &Pose) -> [Shape; 3] {
   let cell = layout.cell(pose.column, pose.row);
   let (x, y) = cell.centre();
@@ -237,6 +260,7 @@ pub fn scene(
   layout: &Layout,
   motion: &Motion,
   pointer: Pointer,
+  readout: Option<&Readout>,
   now: f64,
 ) -> Vec<Painted> {
   let mut out = Vec::new();
@@ -245,6 +269,11 @@ pub fn scene(
   };
   let title = layout.title;
   let height = title.h.min(title.w * 0.4) * 0.86;
+  let ink = if [pointer.hover, pointer.pressed].contains(&Some(Action::Meter)) {
+    theme::WORDMARK_ACTIVE
+  } else {
+    theme::WORDMARK
+  };
   paint(
     1.0,
     &[number(
@@ -252,7 +281,7 @@ pub fn scene(
       title.centre(),
       title.w - height / 6.0,
       height,
-      theme::WORDMARK,
+      ink,
     )],
   );
   paint(1.0, &score("Score", session.game.score, layout.scores[0]));
@@ -273,15 +302,22 @@ pub fn scene(
     let [shade, words @ ..] = end_screen(layout, session, title);
     paint(shown * 0.95, &[shade]);
     paint(shown, &words);
-  } else if let Some(hint) = layout.hint
+  }
+  if let Some(readout) = readout {
+    paint(1.0, &figures(layout, readout));
+  } else if layout.columns == 6
+    && session.game.status() == Status::Playing
     && session.game.score == 0
     && session.previous.is_none()
   {
     let ink = theme::TEXT_MUTED;
-    paint(1.0, &[text("Swipe to move", hint.centre(), 15.0, 500, ink)]);
+    paint(
+      1.0,
+      &[text("Swipe to move", layout.note.centre(), 15.0, 500, ink)],
+    );
   }
-  for control in controls(session, layout) {
-    paint(shown, &button(&control, pointer));
+  for control in &controls(session, layout)[..2] {
+    paint(shown, &button(control, pointer));
   }
   out
 }

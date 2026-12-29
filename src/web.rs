@@ -15,13 +15,23 @@ use web_sys::{
 use crate::app::{App, Command, key_command};
 use crate::game::Dir;
 use crate::layout::Rect;
+use crate::meter::Meter;
+use crate::playout::playout;
 use crate::scene::{Action, Painted, Shape};
 use crate::theme::css;
 
 /// The page shares its origin with other games, so the key names this one.
 const STORE: &str = "rust-2048";
 const FONT: &str = "system-ui, -apple-system, sans-serif";
-const ACTIONS: [Action; 3] = [Action::KeepGoing, Action::NewGame, Action::Undo];
+const ACTIONS: [Action; 4] = [
+  Action::Meter,
+  Action::KeepGoing,
+  Action::NewGame,
+  Action::Undo,
+];
+/// Long enough for a clock that some browsers round to a millisecond.
+const ENGINE_MS: f64 = 40.0;
+const ENGINE_MOVES: u32 = 5000;
 /// Swipes do not reach the page while VoiceOver is on, so it gets buttons instead.
 const DIRECTIONS: [(&str, Dir); 4] = [
   ("Move up", Dir::Up),
@@ -39,7 +49,7 @@ struct Ui {
   canvas: HtmlCanvasElement,
   context: CanvasRenderingContext2d,
   status: HtmlElement,
-  buttons: [(Action, HtmlButtonElement); 3],
+  buttons: [(Action, HtmlButtonElement); 4],
   app: App,
   /// Painting is requested on demand, so an idle game costs no battery.
   frame: Option<Closure<dyn FnMut(f64)>>,
@@ -190,6 +200,14 @@ impl Ui {
       // Not `disabled`: that would throw the keyboard focus away.
       let disabled = if control.enabled { "false" } else { "true" };
       button.set_attribute("aria-disabled", disabled)?;
+      if *action == Action::Meter {
+        let shown = if self.app.meter_shown() {
+          "true"
+        } else {
+          "false"
+        };
+        button.set_attribute("aria-pressed", shown)?;
+      }
     }
     self
       .canvas
@@ -222,10 +240,15 @@ impl Ui {
     Ok(())
   }
 
-  fn on_frame(&mut self) -> Result {
+  /// Draws one frame; `vsync` is when the browser started it.
+  fn on_frame(&mut self, vsync: f64) -> Result {
     self.frame_pending = false;
     let now = self.now();
     self.paint(now)?;
+    let draw = self.now() - now;
+    if let Some(meter) = self.app.meter() {
+      meter.frame(vsync, draw);
+    }
     if self.app.animating(now) {
       self.request_frame()?;
     }
@@ -239,7 +262,29 @@ impl Ui {
       self.status.set_text_content(Some(&self.app.announcement()));
       self.sync()?;
     }
+    if command == Command::Press(Action::Meter) {
+      self.measure_engine();
+      self.sync()?;
+    }
     self.request_frame()
+  }
+
+  /// Times the rules on this device, once each time the figures are switched on.
+  fn measure_engine(&mut self) {
+    let start = self.now();
+    let Some(meter) = self.app.meter() else {
+      return;
+    };
+    let clock = self.window.performance();
+    let now = || clock.as_ref().map_or(f64::MAX, |clock| clock.now());
+    let (mut moves, mut seed) = (0, 0);
+    while now() - start < ENGINE_MS {
+      seed = playout(seed, ENGINE_MOVES);
+      moves += ENGINE_MOVES;
+    }
+    // The checksum is used, so the work cannot be optimised away.
+    let measured = (moves > 0 && seed != 0).then(|| f64::from(moves) * 1000.0 / (now() - start));
+    *meter = Meter::new(measured);
   }
 
   /// Storage may be blocked or full; then the game goes on without saving.
@@ -397,6 +442,9 @@ fn listen_to_page(ui: &Shared) -> Result {
     with(&shared, |ui| {
       ui.update_if_idle()?;
       ui.frame_pending = false;
+      if let Some(meter) = ui.app.meter() {
+        meter.reset();
+      }
       ui.request_frame()
     });
   })?;
@@ -476,6 +524,7 @@ fn main() -> Result {
   let mut buttons = Vec::new();
   for control in ACTIONS {
     let label = match control {
+      Action::Meter => "2048. Performance figures",
       Action::KeepGoing => "Keep going",
       Action::NewGame => "New game",
       Action::Undo => "Undo",
@@ -502,7 +551,9 @@ fn main() -> Result {
   }));
 
   let shared = ui.clone();
-  ui.borrow_mut().frame = Some(Closure::new(move |_| with(&shared, Ui::on_frame)));
+  ui.borrow_mut().frame = Some(Closure::new(move |vsync| {
+    with(&shared, |ui| ui.on_frame(vsync));
+  }));
 
   for (label, dir) in DIRECTIONS {
     let button = button(&document, label, "spoken")?;

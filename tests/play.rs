@@ -11,6 +11,7 @@ const PAIR: [u32; CELLS] = [2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const NEARLY: [u32; CELLS] = [1024, 1024, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const LEFT: Command = Command::Move(Dir::Left);
 const UNDO: Command = Command::Press(Action::Undo);
+const METER: Command = Command::Press(Action::Meter);
 const NEW: Command = Command::Press(Action::NewGame);
 
 fn says(scene: &[Painted], wanted: &str) -> bool {
@@ -54,6 +55,7 @@ fn keys_have_commands() {
   }
   assert_eq!(key_command("r"), Some(NEW));
   assert_eq!(key_command("U"), Some(UNDO));
+  assert_eq!(key_command("f"), Some(METER));
   assert_eq!(key_command("Enter"), None);
 }
 
@@ -191,7 +193,7 @@ fn the_win_screen_waits_for_the_merge_and_lets_you_go_on() {
 fn a_full_board_ends_the_game() {
   let app = app(&session(STUCK));
   assert!(says(&app.scene(0.0), "No moves left"));
-  let [new, undo] = app.controls();
+  let [new, undo, _] = app.controls();
   assert_eq!((new.label, new.enabled), ("New game", true));
   assert_eq!((undo.label, undo.enabled), ("Undo", false));
 }
@@ -201,4 +203,37 @@ fn a_sideways_phone_has_no_hint() {
   let mut app = app(&session(PAIR));
   app.resize(832.0, 407.0);
   assert!(!says(&app.scene(0.0), "Swipe to move"));
+}
+
+#[test]
+fn the_title_shows_and_hides_the_figures() {
+  for (width, height) in [(428.0, 845.0), (832.0, 407.0)] {
+    let mut app = app(&session(PAIR));
+    app.resize(width, height);
+    let title = app.controls()[2];
+    assert_eq!(title.action, Action::Meter);
+    assert!(title.rect.h >= 44.0);
+    assert!(app.meter().is_none() && !app.animating(0.0));
+    assert!(!app.run(METER, 0.0), "nothing to save");
+    assert!(app.meter_shown() && app.animating(0.0));
+    let scene = app.scene(0.0);
+    for label in ["FPS", "Average", "1% low", "Worst", "Draw", "Moves/s"] {
+      assert!(says(&scene, label), "{label}");
+    }
+    assert!(!says(&scene, "Swipe to move"));
+    app.run(METER, 0.0);
+    assert!(!says(&app.scene(0.0), "FPS"));
+  }
+}
+
+#[test]
+fn the_title_lights_up_under_the_pointer() {
+  let mut app = app(&session(PAIR));
+  let ink = |app: &App| match &app.scene(0.0)[0].shape {
+    Shape::Strokes { ink, .. } => *ink,
+    other => panic!("{other:?}"),
+  };
+  assert_eq!(ink(&app), theme::WORDMARK);
+  app.hover(Some(Action::Meter));
+  assert_eq!(ink(&app), theme::WORDMARK_ACTIVE);
 }

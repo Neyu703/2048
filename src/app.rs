@@ -3,6 +3,7 @@
 use crate::anim::Motion;
 use crate::game::{Dir, Game, SIDE};
 use crate::layout::Layout;
+use crate::meter::Meter;
 use crate::save;
 use crate::scene::{self, Action, Control, Painted, Pointer};
 use crate::session::Session;
@@ -33,6 +34,8 @@ pub struct App {
   pointer: Pointer,
   gesture: Gesture,
   reduced_motion: bool,
+  /// Present while the performance figures are shown.
+  meter: Option<Meter>,
 }
 
 /// The command bound to a `KeyboardEvent.key`.
@@ -43,6 +46,7 @@ pub fn key_command(key: &str) -> Option<Command> {
     "ArrowDown" | "s" | "S" => Command::Move(Dir::Down),
     "ArrowRight" | "d" | "D" => Command::Move(Dir::Right),
     "r" | "R" => Command::Press(Action::NewGame),
+    "f" | "F" => Command::Press(Action::Meter),
     "u" | "U" => Command::Press(Action::Undo),
     _ => return None,
   })
@@ -74,6 +78,7 @@ impl App {
       pointer: Pointer::default(),
       gesture: Gesture::Idle,
       reduced_motion: false,
+      meter: None,
     }
   }
 
@@ -97,6 +102,13 @@ impl App {
       Command::Press(Action::NewGame) => {
         self.session.restart();
         Vec::new()
+      }
+      Command::Press(Action::Meter) => {
+        self.meter = match self.meter {
+          Some(_) => None,
+          None => Some(Meter::new(None)),
+        };
+        return false;
       }
       Command::Press(Action::KeepGoing) => {
         self.session.game.keep_going = true;
@@ -148,15 +160,31 @@ impl App {
   }
 
   pub fn scene(&self, now: f64) -> Vec<Painted> {
-    scene::scene(&self.session, &self.layout, &self.motion, self.pointer, now)
+    scene::scene(
+      &self.session,
+      &self.layout,
+      &self.motion,
+      self.pointer,
+      self.meter.as_ref().map(Meter::readout),
+      now,
+    )
   }
 
-  pub fn controls(&self) -> [Control; 2] {
+  pub fn controls(&self) -> [Control; 3] {
     scene::controls(&self.session, &self.layout)
   }
 
+  /// Whether another frame is wanted. The figures need a steady stream of them.
   pub fn animating(&self, now: f64) -> bool {
-    self.motion.active(now)
+    self.meter.is_some() || self.motion.active(now)
+  }
+
+  pub const fn meter_shown(&self) -> bool {
+    self.meter.is_some()
+  }
+
+  pub const fn meter(&mut self) -> Option<&mut Meter> {
+    self.meter.as_mut()
   }
 
   pub fn save(&self) -> String {

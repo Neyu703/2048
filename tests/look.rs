@@ -83,7 +83,7 @@ fn boxes(layout: &Layout) -> Vec<Rect> {
   let mut boxes = vec![layout.title, layout.board];
   boxes.extend(layout.scores);
   boxes.extend(layout.actions);
-  boxes.extend(layout.hint);
+  boxes.push(layout.note);
   boxes
 }
 
@@ -126,8 +126,7 @@ fn everything_fits_without_overlap() {
 }
 
 #[test]
-fn an_iphone_14_plus_uses_its_width_and_keeps_the_hint() {
+fn an_iphone_14_plus_uses_its_width() {
   let layout = Layout::new(428.0, 845.0);
   assert!((layout.board.w - 404.0).abs() < 1e-9);
-  assert!(layout.hint.is_some());
 }

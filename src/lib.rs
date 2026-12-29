@@ -5,6 +5,8 @@ pub mod app;
 pub mod game;
 pub mod glyphs;
 pub mod layout;
+pub mod meter;
+pub mod playout;
 pub mod save;
 pub mod scene;
 pub mod session;
