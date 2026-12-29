@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>2048 in Blood</title>
+<meta name="description" content="The 2048 sliding puzzle, written in the Blood programming language.">
+<meta property="og:title" content="2048 in Blood">
+<meta property="og:description" content="Slide, merge, reach 2048. Written in Blood, running as WebAssembly.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' rx='2' fill='%23b3223a'/></svg>">
+<style>
+  html, body { margin: 0; height: 100%; background: #161011; color: #f5ece8; font: 16px/1.5 system-ui, sans-serif }
+  body { box-sizing: border-box; height: 100dvh; overflow: hidden;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+  #surface { height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; outline: none }
+  p { position: fixed; inset: auto 16px 16px; margin: 0; text-align: center; overflow-wrap: anywhere }
+  #surface:has(#access button) ~ #loading { display: none }
+  #error { color: #ffb3b3 }
+</style>
+<div id="surface" data-capture-scroll="true" tabindex="-1" role="application" aria-label="2048. Move with the arrow keys, WASD or a swipe.">
+  <canvas id="back" aria-hidden="true"></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+  <div id="access"></div>
+</div>
+<p id="loading">Loading…</p>
+<p id="error" role="alert" hidden></p>
+<noscript><p>This game needs JavaScript and WebAssembly.</p></noscript>
+<script type="module" src="glue.js"></script>
+</html>

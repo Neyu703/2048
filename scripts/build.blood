@@ -1,0 +1,79 @@
+/// Builds the site into `dist/`. Run from the repository root: `blood run scripts/build.blood`.
+/// Needs `blood pkg lock` (or `fetch`) to have filled the package cache.
+namespace build_site
+
+const OUT: str = "dist"
+
+struct Missing { what: str }
+
+/// The content hash of the locked dependency `name`, as its cache folder is called.
+fn locked_hash(lock: str, name: str) -> str fails { Missing } {
+    let found = false
+    for line in lock.lines() {
+        let text = line.trim()
+        if text.starts_with("name: ") {
+            found = text == "name: \"$name\""
+        } else if found && text.starts_with("hash: \"blake3:") {
+            return text.replace("hash: \"blake3:", "").replace("\"", "")
+        }
+    }
+    fail Missing { what: "$name in package.lock" }
+}
+
+fn cache_root() -> str needs { std.sys.Env } fails { Missing } {
+    if std.sys.Env.var("XDG_CACHE_HOME") is .Some(base) { return "$base/blood/v1/pkgs" }
+    let .Some(home) = std.sys.Env.var("HOME") else { fail Missing { what: "HOME" } }
+    "$home/.cache/blood/v1/pkgs"
+}
+
+/// Writes a fresh file rather than copying, since cached packages are read-only.
+fn copy(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("$OUT/$to", std.sys.Fs.read(from)?)?
+}
+
+fn compile() needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("blood")
+    for part in ["build", "blood2048", "--cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "-o", "$OUT/surface.wasm"] {
+        std.sys.arg(mut cmd, part)
+    }
+    let _ = std.sys.Process.run(cmd)?
+}
+
+fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, Missing } {
+    let lock = std.sys.Fs.read_text("package.lock")?
+    let cache = cache_root()?
+    let host = "$cache/${locked_hash(lock, "ui.web")?}/js"
+    let ui = "$cache/${locked_hash(lock, "ui")?}"
+    std.sys.Fs.make_dir_all(OUT)?
+    compile()?
+    for file in ["abi.js", "editor.js", "host.js", "render.js", "trap.js", "window.js"] {
+        copy("$host/$file", file)?
+    }
+    copy("$ui/linux/shaders.wgsl.inc", "ui.wgsl")?
+    for file in ["index.html", "glue.js", "blood-licence.txt"] {
+        copy("web/$file", file)?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            assemble()?
+            std.sys.Stdio.eprintln("built $OUT/")
+            0u8
+        } catch {
+            Missing { what } => {
+                std.sys.Stdio.eprintln("missing: $what")
+                1u8
+            }
+            std.sys.Nonzero { .. } => {
+                std.sys.Stdio.eprintln("blood build failed")
+                1u8
+            }
+            _ => {
+                std.sys.Stdio.eprintln("could not read or write a file")
+                1u8
+            }
+        }
+    }
+}
