@@ -1,0 +1,89 @@
+/// The saved-game text: `1;best;game;previous`, where a game is
+/// `score,flags,rng,` followed by 16 tile exponents and `previous` may be empty.
+/// The host treats it as an opaque string, so everything is validated here.
+namespace blood2048
+
+const MAX_EXPONENT: u64 = 30
+const MAX_SAVE_BYTES: u64 = 1024
+
+@derive(Copy)
+pub struct BadSave {}
+
+fn exponent(value: u32) -> u64 {
+    loop (v: u32 = value, n: u64 = 0) {
+        if v <= 1 { break n }
+        continue(v / 2, n + 1)
+    }
+}
+
+fn push_game(mut out: str, g: Game) {
+    out.push("${g.score},")
+    let flags: u64 = (if g.won { 1 } else { 0 }) + (if g.keep_going { 2 } else { 0 })
+    out.push("$flags,${g.rng}")
+    for i in 0..CELLS {
+        out.push(",${exponent(g.cells[i].value)}")
+    }
+}
+
+pub fn encode(s: Session) -> str {
+    let out = "1;${s.best};"
+    push_game(mut out, s.game)
+    out.push(";")
+    if s.previous is .Some(previous) { push_game(mut out, previous) }
+    out
+}
+
+fn number(text: str) -> u64 fails { BadSave } {
+    std.num.parse_u64(text) catch { _ => fail BadSave {} }
+}
+
+/// Reads one game, numbering its tiles from `first_id`.
+fn read_game(text: str, first_id: u32) -> Game fails { BadSave } {
+    let parts = text.split(",")
+    if parts.len() != CELLS + 3 { fail BadSave {} }
+    let score = number(parts[0])?
+    let flags = number(parts[1])?
+    if flags > 3 { fail BadSave {} }
+    let g = Game {
+        cells: empty_cells()
+        score
+        rng: number(parts[2])?
+        next_id: first_id
+        won: flags % 2 == 1
+        keep_going: flags >= 2
+    }
+    for i in 0..CELLS {
+        let e = number(parts[i + 3])?
+        if e > MAX_EXPONENT { fail BadSave {} }
+        if e == 0 { continue }
+        let value: u32 = 1u32 << e.to_u32()
+        if value < 2 { fail BadSave {} }
+        g.cells[i] = Tile { id: g.next_id, value }
+        g.next_id += 1
+    }
+    if count_empty(g) == CELLS { fail BadSave {} }
+    g
+}
+
+fn read_session(text: str) -> Session fails { BadSave } {
+    if text.len() > MAX_SAVE_BYTES { fail BadSave {} }
+    let parts = text.split(";")
+    if parts.len() != 4 || parts[0] != "1" { fail BadSave {} }
+    let s = Session.blank()
+    s.best = number(parts[1])?
+    s.game = read_game(parts[2], 1)?
+    if !parts[3].is_empty() {
+        // Undo restores this game's tiles, so they need ids of their own.
+        s.previous = .Some(read_game(parts[3], s.game.next_id)?)
+        s.game.next_id += 16
+    }
+    if s.game.score > s.best { s.best = s.game.score }
+    s.settled_id = s.game.next_id
+    s.started = true
+    s
+}
+
+/// `.None` for anything that is not a well-formed save.
+pub fn decode(text: str) -> Option<Session> {
+    try { .Some(read_session(text)?) } catch { BadSave {} => .None }
+}

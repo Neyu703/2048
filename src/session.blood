@@ -1,0 +1,102 @@
+/// Everything around one game: best score, one-step undo and what the last move animates.
+namespace blood2048
+
+@derive(Copy)
+pub enum Msg {
+    Move(Dir)
+    Undo
+    NewGame
+    KeepGoing
+    /// The slide of turn `turn` has landed.
+    Settle(u64)
+}
+
+@derive(Copy)
+pub struct Session {
+    pub game: Game
+    pub previous: Option<Game> = Option.None
+    pub best: u64 = 0
+    pub ghosts: [Ghost; 16]
+    pub ghost_count: u64 = 0
+    /// Highest tile id the last move found on the board; newer tiles are still appearing.
+    pub settled_id: u32 = 0
+    pub settling: bool = false
+    pub turn: u64 = 0
+    /// Chance gathered from input timing, folded into the game when it next needs it. Not saved.
+    pub entropy: u64 = 0
+    /// False until the first frame or a saved game has supplied a board.
+    pub started: bool = false
+}
+
+pub fn Session.blank() -> Session {
+    Session { game: Game { cells: empty_cells() }, ghosts: [Ghost {}; 16] }
+}
+
+/// Mixes the time of an input into the random state; the host offers no randomness of its own.
+pub fn Session.stir(mut s: Session, now_ns: u64) {
+    s.entropy = mix(s.entropy ^ now_ns)
+}
+
+/// Deals the first board unless a saved game was loaded.
+pub fn Session.start(mut s: Session, now_ns: u64) {
+    if s.started { return }
+    s.stir(now_ns)
+    s.game = new_game(s.entropy, 1)
+    s.started = true
+}
+
+fn land(mut s: Session) {
+    s.settling = false
+    s.ghost_count = 0
+}
+
+fn move_tiles(mut s: Session, dir: Dir) -> bool {
+    if status(s.game) != .Playing { return false }
+    let before = s.game
+    let newest = s.game.next_id - 1
+    s.game.rng = mix(s.game.rng ^ s.entropy)
+    let moved = play(mut s.game, dir)
+    if !moved.changed {
+        s.game.rng = before.rng
+        return false
+    }
+    s.previous = .Some(before)
+    s.ghosts = moved.ghosts
+    s.ghost_count = moved.ghost_count
+    s.settled_id = newest
+    s.settling = true
+    s.turn += 1
+    if s.game.score > s.best { s.best = s.game.score }
+    true
+}
+
+/// Applies `msg`; true when the board now slides and a `Settle(turn)` should follow.
+pub fn Session.apply(mut s: Session, msg: Msg) -> bool {
+    match msg {
+        Msg.Move(dir) => return move_tiles(mut s, dir)
+        Msg.Settle(turn) => {
+            if turn == s.turn { land(mut s) }
+        }
+        Msg.Undo => {
+            if s.previous is .Some(previous) {
+                let next_id = s.game.next_id
+                let rng = s.game.rng
+                s.game = previous
+                // Ids stay unique, and replaying the same move may spawn elsewhere.
+                s.game.next_id = next_id
+                s.game.rng = rng
+                s.previous = .None
+                s.turn += 1
+                land(mut s)
+            }
+        }
+        Msg.NewGame => {
+            s.game = new_game(mix(s.game.rng ^ s.entropy), s.game.next_id)
+            s.previous = .None
+            s.turn += 1
+            land(mut s)
+        }
+        Msg.KeepGoing => s.game.keep_going = true
+    }
+    false
+}
