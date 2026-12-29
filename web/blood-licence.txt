@@ -1,4 +1,4 @@
-The files abi.js, editor.js, host.js, render.js, trap.js, window.js and ui.wgsl, and the Wasm
+The files abi.js, editor.js, host.js, render.js, trap.js and window.js, and the Wasm
 export wrapper, come from Blood (https://github.com/anomalyco/blood) under this licence:
 
 MIT License
