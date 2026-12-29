@@ -50,7 +50,7 @@ fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys
         copy("$host/$file", file)?
     }
     copy("$ui/linux/shaders.wgsl.inc", "ui.wgsl")?
-    for file in ["index.html", "glue.js", "blood-licence.txt"] {
+    for file in ["index.html", "glue.js", "log.js", "blood-licence.txt"] {
         copy("web/$file", file)?
     }
 }
