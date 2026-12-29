@@ -5,6 +5,7 @@
 **Play: https://neyu703.github.io/blood-2048/**
 
 Swipe, or use the arrow keys or WASD. `R` starts a new game, `U` undoes the last move.
+On an iPhone, "Add to Home Screen" in Safari opens it full screen like an app.
 The board and your best score stay in your browser.
 
 ## What is where
