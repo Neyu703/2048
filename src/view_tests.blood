@@ -156,6 +156,21 @@ test "the win and game over screens draw at every size" {
     }
 }
 
+/// The buttons the host is told about, plus the swipe area.
+priv fn controls(mut app: App) -> u32 {
+    let header = advance(mut app.model, mut app.surface, 1_000_000_000, 0, 0, 0, 0)
+    header.controls
+}
+
+test "every action shows once, also while an overlay is up" {
+    let playing = open_with(428.0, 926.0, "1;0;0,0,3,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0;0,0,3,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0")
+    let won = open_with(428.0, 926.0, "1;0;0,1,3,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0;")
+    let over = open_with(926.0, 428.0, "1;0;0,0,3,1,2,1,2,2,1,2,1,1,2,1,2,2,1,2,1;0,0,3,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0")
+    let usual = controls(mut playing)
+    assert controls(mut won) == usual
+    assert controls(mut over) == usual
+}
+
 test "saving writes only changes that fit" {
     let model = Session.blank()
     let saved = ""

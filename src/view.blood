@@ -54,7 +54,7 @@ pub fn draw(s: Session, mut v: ui.View<Msg>) {
 
 /// Shown until the first move; its space stays, so nothing jumps.
 fn hint(mut v: ui.View<Msg>, s: Session, l: Layout) {
-    let text = if s.turn == 0 { "Swipe to move" } else { "" }
+    let text = if s.turn == 0 && status(s.game) == .Playing { "Swipe to move" } else { "" }
     v.col("tip", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: HINT_HEIGHT }, justify: .Center }) { v =>
         note(mut v, "hint", text, 15.0, TEXT_MUTED)
     }
@@ -156,7 +156,12 @@ fn button(mut v: ui.View<Msg>, key: str, label: str, width: f32, face: Face, ena
     v.button_box(key, label, .Fixed { pt: width }, .Fixed { pt: BUTTON_HEIGHT }, st, msg)
 }
 
+/// The row under the board. An overlay brings its own buttons, so the row then only keeps its space.
 fn actions(mut v: ui.View<Msg>, s: Session, width: f32) {
+    if status(s.game) != .Playing {
+        v.rect("actions", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: BUTTON_HEIGHT } })
+        return
+    }
     let each = (width - 8.0) * 0.5
     v.row("actions", ui.Box { w: .Hug, gap: 8.0 }) { v =>
         button(mut v, "new", "New game", each, quiet_face(), true, .NewGame)
