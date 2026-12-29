@@ -108,6 +108,7 @@ const median = (buckets) => {
   let seen = 0
   return buckets.findIndex((count) => (seen += count) >= half)
 }
+const average = (buckets) => buckets.reduce((sum, count, ms) => sum + count * ms, 0) / (buckets.reduce((sum, count) => sum + count, 0) || 1)
 const report = () => {
   const renderer = document.getElementById('back')?.getContext('2d') ? 'canvas2d' : 'webgpu'
   return [
@@ -116,7 +117,7 @@ const report = () => {
     `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}`,
     `save ${localStorage.getItem('blood-2048')}`,
     `swipes ${totals.swipes} moves ${totals.moves} frames ${totals.frames} slow ${totals.slow}`,
-    `gap med ${median(gaps)} max ${totals.gap} · draw med ${median(draws)} max ${totals.draw.toFixed(1)} (ms)`,
+    `gap avg ${average(gaps).toFixed(1)} med ${median(gaps)} max ${totals.gap} · draw med ${median(draws)} max ${totals.draw.toFixed(1)} (ms)`,
     'dir px/ms delay frames worst-gap',
     ...swipes.map((s) => `${s.dir} ${s.distance}/${s.duration} ${s.delay || '-'} ${s.frames} ${s.worst}`),
     ...slow,
@@ -127,7 +128,7 @@ const report = () => {
 const button = document.createElement('button')
 const idle = navigator.share ? 'Send log' : 'Copy log'
 button.textContent = idle
-button.style.cssText = 'position:fixed;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);min-height:44px;padding:0 20px;border:1px solid #bfa9a6;border-radius:8px;background:#2a1f21;color:#f5ece8;font:16px system-ui'
+button.style.cssText = 'position:fixed;left:calc(8px + env(safe-area-inset-left));bottom:calc(8px + env(safe-area-inset-bottom));min-height:44px;padding:0 20px;border:1px solid #bfa9a6;border-radius:8px;background:#2a1f21;color:#f5ece8;font:16px system-ui'
 const say = (text) => {
   button.textContent = text
   setTimeout(() => { button.textContent = idle }, 2000)
