@@ -3,13 +3,13 @@ namespace blood2048
 /// Feeds one animation of `frames` gaps of `ms` each, starting at `from_ms`; returns its end.
 priv fn animate(mut m: Meter, from_ms: u64, frames: u64, ms: u64) -> u64 {
     let at = from_ms * 1_000_000
-    m.follow(at, true)
+    m.follow(at)
     for _ in 0..frames {
         at += ms * 1_000_000
         m.frame(at)
-        m.follow(at, true)
+        m.follow(at)
     }
-    m.follow(at, false)
+    m.stop()
     at / 1_000_000
 }
 
@@ -62,13 +62,13 @@ test "the window forgets the oldest frames" {
 
 test "suspended pages, clocks standing still and tiny gaps are ignored" {
     let m = Meter.new()
-    m.follow(1_000_000, true)
+    m.follow(1_000_000)
     m.frame(1_000_000)
     m.frame(1_000_500)
     m.frame(3_000_000_000)
     assert m.count == 0
     // Without a running animation a tick is the first frame of a new one.
-    m.follow(0, false)
+    m.stop()
     m.frame(20_000_000)
     assert m.count == 0
 }

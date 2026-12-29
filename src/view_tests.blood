@@ -88,7 +88,7 @@ priv fn open_with(width: f32, height: f32, saved: str) -> App {
 }
 
 priv fn frame(mut app: App, at_ms: u64, kind: u32, a: i32, b: i32) {
-    let header = advance(mut app.model, mut app.surface, mut app.meter, at_ms * 1_000_000, kind, 0, a, b)
+    let header = advance(mut app.model, mut app.surface, mut app.meter, if kind == 0 { .Some(at_ms * 1_000_000) } else { .None }, at_ms * 1_000_000, kind, 0, a, b)
     assert !header.quit
 }
 
@@ -157,7 +157,7 @@ test "the win and game over screens draw at every size" {
 
 /// The buttons the host is told about, plus the swipe area.
 priv fn controls(mut app: App) -> u32 {
-    let header = advance(mut app.model, mut app.surface, mut app.meter, 1_000_000_000, 0, 0, 0, 0)
+    let header = advance(mut app.model, mut app.surface, mut app.meter, .None, 1_000_000_000, 0, 0, 0, 0)
     header.controls
 }
 
@@ -231,4 +231,13 @@ test "animation frames reach the meter, resting does not" {
     assert counted > 5 && counted < 60
     frame(mut app, 5000, 0, 0, 0)
     assert app.meter.count == counted
+}
+
+test "the stamp times the meter, the game clock keeps running forwards" {
+    let h = open_surface(390.0, 844.0, false)
+    let header = [0u32; 32]
+    stamp_frame(h, 500_000)
+    assert step_surface(h, 1_000_000, 0, 0, 0, 0, mut header) != 0
+    assert close_surface(h)
+    stamp_frame(h, 500_000)
 }

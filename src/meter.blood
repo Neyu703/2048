@@ -35,10 +35,10 @@ pub struct Meter {
 pub fn Meter.new() -> Meter { Meter { gaps: [0u32; 600] } }
 
 /// Takes one animation frame at `now_ns`.
-pub fn Meter.frame(mut m: Meter, now_ns: u64) {
+pub fn Meter.frame(mut m: Meter, at_ns: u64) {
     let .Some(previous) = m.previous else { return }
-    if now_ns <= previous { return }
-    let gap = (now_ns - previous) / 1000
+    if at_ns <= previous { return }
+    let gap = (at_ns - previous) / 1000
     if gap == 0 || gap >= SUSPENDED_US { return }
     if m.count == WINDOW {
         m.total_us -= m.gaps[m.next].to_u64()
@@ -50,10 +50,11 @@ pub fn Meter.frame(mut m: Meter, now_ns: u64) {
     m.next = (m.next + 1) % WINDOW
 }
 
-/// Remembers whether the frame just drawn at `now_ns` will be followed by another.
-pub fn Meter.follow(mut m: Meter, now_ns: u64, animating: bool) {
-    m.previous = if animating { .Some(now_ns) } else { .None }
-}
+/// The frame at `at_ns` will be followed by another.
+pub fn Meter.follow(mut m: Meter, at_ns: u64) { m.previous = .Some(at_ns) }
+
+/// The animation has come to rest.
+pub fn Meter.stop(mut m: Meter) { m.previous = .None }
 
 /// Frames per second, rounded, for `frames` frames taking `us` microseconds.
 fn rate(frames: u64, us: u64) -> u64 {

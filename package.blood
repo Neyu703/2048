@@ -7,5 +7,5 @@ Package {
         Dep { name: "ui.web", source: .Blood },
         Dep { name: "motion", source: .Blood },
     ]
-    ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*", "load_game", "save_game", "set_build"] }
+    ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*", "load_game", "save_game", "set_build", "stamp_frame"] }
 }

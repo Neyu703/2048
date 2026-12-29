@@ -1,7 +1,7 @@
 // Diagnostics, loaded only with `?log` in the address: a button that sends a one-screen report.
 const build = new URL('.', import.meta.url).pathname.split('/').at(-2)
 const BUCKETS = 500 // one per millisecond; anything longer lands in the last one
-const gaps = new Uint32Array(BUCKETS)
+const gaps = new Uint32Array(BUCKETS * 10) // tenths, so the rates match the game's own display
 const draws = new Uint32Array(BUCKETS)
 const swipes = []
 const slow = []
@@ -77,7 +77,8 @@ window.requestAnimationFrame = (callback) => {
     inFrame = true
     try { callback(time) } finally { inFrame = false }
     const end = performance.now()
-    const gap = chained ? Math.max(0, Math.round(time - last)) : 0
+    const exact = chained ? Math.max(0, time - last) : 0
+    const gap = Math.round(exact)
     const draw = end - start
     last = time
     totals.frames++
@@ -85,7 +86,7 @@ window.requestAnimationFrame = (callback) => {
     draws[Math.min(BUCKETS - 1, Math.round(draw))]++
     if (chained) {
       totals.gap = Math.max(totals.gap, gap)
-      gaps[Math.min(BUCKETS - 1, gap)]++
+      gaps[Math.min(gaps.length - 1, Math.round(exact * 10))]++
     }
     if (gap > 34 || draw > 8) {
       totals.slow++
@@ -103,10 +104,10 @@ window.cancelAnimationFrame = (id) => {
   cancel(id)
 }
 
-const median = (buckets) => {
-  const half = buckets.reduce((sum, count) => sum + count, 0) / 2
+const percentile = (buckets, share) => {
+  const rank = Math.ceil(buckets.reduce((sum, count) => sum + count, 0) * share)
   let seen = 0
-  return buckets.findIndex((count) => (seen += count) >= half)
+  return buckets.findIndex((count) => (seen += count) >= rank)
 }
 const average = (buckets) => buckets.reduce((sum, count, ms) => sum + count * ms, 0) / (buckets.reduce((sum, count) => sum + count, 0) || 1)
 const report = () => {
@@ -117,7 +118,8 @@ const report = () => {
     `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}`,
     `save ${localStorage.getItem('blood-2048')}`,
     `swipes ${totals.swipes} moves ${totals.moves} frames ${totals.frames} slow ${totals.slow}`,
-    `gap avg ${average(gaps).toFixed(1)} med ${median(gaps)} max ${totals.gap} · draw med ${median(draws)} max ${totals.draw.toFixed(1)} (ms)`,
+    `gap avg ${(average(gaps) / 10).toFixed(1)} med ${percentile(gaps, 0.5) / 10} max ${totals.gap} · draw med ${percentile(draws, 0.5)} max ${totals.draw.toFixed(1)} (ms)`,
+    `1% low ${Math.round(10000 / percentile(gaps, 0.99)) || '-'} fps`,
     'dir px/ms delay frames worst-gap',
     ...swipes.map((s) => `${s.dir} ${s.distance}/${s.duration} ${s.delay || '-'} ${s.frames} ${s.worst}`),
     ...slow,

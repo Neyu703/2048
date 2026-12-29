@@ -22,6 +22,14 @@ addEventListener('keydown', (event) => {
 // The host's WebGPU path copies its canvas into a 2D one and broke rendering on an iPhone. Canvas 2D works there.
 Object.defineProperty(navigator, 'gpu', { value: undefined })
 
+// The host times a frame when its callback starts; the frame rate display wants the vsync time.
+let vsync = 0
+const frame = window.requestAnimationFrame.bind(window)
+window.requestAnimationFrame = (callback) => frame((time) => {
+  vsync = time
+  try { callback(time) } finally { vsync = 0 }
+})
+
 // The host keeps its Wasm instance private; wrap it to move the save string in and out of storage.
 const instantiate = WebAssembly.instantiate
 WebAssembly.instantiate = async (bytes, imports) => {
@@ -56,6 +64,7 @@ WebAssembly.instantiate = async (bytes, imports) => {
       return handle
     },
     step_surface(handle, ...args) {
+      if (vsync) wasm.stamp_frame(handle, BigInt(Math.round(vsync * 1e6)))
       const result = wasm.step_surface(handle, ...args)
       // The game is up, so a later stale page may reload itself again.
       if (!started) try { sessionStorage.removeItem('blood-2048-retry'); started = true } catch { /* as above */ }

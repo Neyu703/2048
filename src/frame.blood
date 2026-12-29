@@ -7,6 +7,8 @@ struct State {
     surface: ui.web.Surface<Msg>
     saved: str
     meter: Meter
+    /// Display time of the frame about to be drawn, if this step is one.
+    vsync: Option<u64> = Option.None
 }
 
 @export("open_surface")
@@ -30,7 +32,9 @@ pub fn step_surface(
 ) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    let h = advance(mut s.model, mut s.surface, mut s.meter, now_ns, kind, mods, a, b)
+    let stamp = s.vsync
+    s.vsync = .None
+    let h = advance(mut s.model, mut s.surface, mut s.meter, stamp, now_ns, kind, mods, a, b)
     ui.web.write_header(h, mut header)
 }
 
@@ -144,16 +148,21 @@ pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 
 /// One frame: deal if needed, gather chance from the player's input, then let the UI run.
 pub fn advance(
     mut model: Session, mut surface: ui.web.Surface<Msg>, mut meter: Meter,
-    now_ns: u64, kind: u32, mods: u32, a: i32, b: i32,
+    stamp: Option<u64>, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32,
 ) -> ui.web.FrameHeader {
     model.start(now_ns)
     // Frame ticks carry no chance; only the player's inputs do.
     if kind != 0 { model.stir(now_ns) }
-    // Kind 0 is a frame tick; input can arrive between two frames of an animation.
-    if kind == 0 { meter.frame(now_ns) }
+    // Only animation frames carry a stamp; input can arrive between two of them.
+    if stamp is .Some(at) { meter.frame(at) }
     meter.refresh(now_ns, mut model.readout)
     let header = surface.step_with(mut model, now_ns, kind, mods, a, b, draw, on)
-    if kind == 0 { meter.follow(now_ns, header.wakeup is .Now) }
+    // Whatever ends the animation, the pause after it is not a gap.
+    if !(header.wakeup is .Now) {
+        meter.stop()
+    } else if stamp is .Some(at) {
+        meter.follow(at)
+    }
     header
 }
 
@@ -176,6 +185,15 @@ pub fn snapshot(model: Session, mut saved: str, mut out: [u8]) -> u32 {
     let len = text.len().to_u32()
     saved = move text
     len
+}
+
+/// The `requestAnimationFrame` timestamp of the next step. It times the meter only: it can lie
+/// before an input already handled, and the game clock must never run backwards.
+@export("stamp_frame")
+pub fn stamp_frame(handle: u64, vsync_ns: u64) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.vsync = .Some(vsync_ns)
 }
 
 /// The id of the deployed build, shown with the frame rate. The page knows it, the module cannot.
