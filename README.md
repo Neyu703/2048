@@ -1,2 +1,37 @@
 # blood-2048
-2048 written in Blood, running as WebAssembly
+
+2048 written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly.
+
+**Play: https://neyu703.github.io/blood-2048/**
+
+Swipe, or use the arrow keys or WASD. `R` starts a new game, `U` undoes the last move.
+The board and your best score stay in your browser.
+
+## What is where
+
+| Path | Content |
+|---|---|
+| `src/` | Rules, save format, layout, interface and Wasm exports, all in Blood |
+| `scripts/build.blood` | Builds the site into `dist/` |
+| `web/` | The page and a small script for what Blood's browser host lacks (arrow keys, local storage) |
+
+The browser host itself comes unmodified from Blood's `ui.web` package at build time.
+
+## Build and test
+
+Needs Blood 0.0.26, Clang 16 or newer and `wasm-ld` (Linux x86-64).
+
+```sh
+blood pkg fetch
+blood check && blood lint && blood test
+blood run scripts/build.blood
+python3 -m http.server -d dist
+```
+
+A push to `develop` deploys to GitHub Pages (set Pages > Source to "GitHub Actions").
+
+## Credits
+
+2048 was created by [Gabriele Cirulli](https://github.com/gabrielecirulli/2048).
+Blood is by Anomaly; its browser host is used under the MIT licence, included in the built site as
+`blood-licence.txt`.
