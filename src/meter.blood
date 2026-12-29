@@ -1,0 +1,107 @@
+/// Frame rate over the last animated frames. The game draws on demand, so only gaps between
+/// consecutive frames of one animation count; the pause before the next one is not a dip.
+namespace blood2048
+
+pub const WINDOW: u64 = 600
+/// Fewer frames than this say nothing yet.
+const ENOUGH: u64 = 10
+/// "Now" is the last half second of animation.
+const RECENT_US: u64 = 500_000
+/// A gap this long means the page was suspended, not that a frame was slow.
+const SUSPENDED_US: u64 = 1_000_000
+const REFRESH_NS: u64 = 250_000_000
+
+/// What the display shows; 0 means not known yet.
+@derive(Copy, Eq)
+pub struct Readout {
+    pub fps: u64 = 0
+    pub average: u64 = 0
+    /// Frame rate at the 99th percentile frame time.
+    pub low: u64 = 0
+    pub worst_ms: u64 = 0
+}
+
+pub struct Meter {
+    /// Ring of frame gaps in microseconds.
+    pub gaps: [u32; 600]
+    pub count: u64 = 0
+    pub next: u64 = 0
+    pub total_us: u64 = 0
+    /// Time of the previous frame while its animation goes on.
+    pub previous: Option<u64> = Option.None
+    pub refreshed_ns: u64 = 0
+}
+
+pub fn Meter.new() -> Meter { Meter { gaps: [0u32; 600] } }
+
+/// Takes one animation frame at `now_ns`.
+pub fn Meter.frame(mut m: Meter, now_ns: u64) {
+    let .Some(previous) = m.previous else { return }
+    if now_ns <= previous { return }
+    let gap = (now_ns - previous) / 1000
+    if gap == 0 || gap >= SUSPENDED_US { return }
+    if m.count == WINDOW {
+        m.total_us -= m.gaps[m.next].to_u64()
+    } else {
+        m.count += 1
+    }
+    m.gaps[m.next] = gap.to_u32()
+    m.total_us += gap
+    m.next = (m.next + 1) % WINDOW
+}
+
+/// Remembers whether the frame just drawn at `now_ns` will be followed by another.
+pub fn Meter.follow(mut m: Meter, now_ns: u64, animating: bool) {
+    m.previous = if animating { .Some(now_ns) } else { .None }
+}
+
+/// Frames per second, rounded, for `frames` frames taking `us` microseconds.
+fn rate(frames: u64, us: u64) -> u64 {
+    (frames * 1_000_000 + us / 2) / us
+}
+
+/// The `index`th gap counted back from the newest.
+fn back(m: Meter, index: u64) -> u64 {
+    m.gaps[(m.next + WINDOW - 1 - index) % WINDOW].to_u64()
+}
+
+pub fn Meter.read(m: Meter) -> Readout {
+    if m.count < ENOUGH { return Readout {} }
+    let frames: u64 = 0
+    let us: u64 = 0
+    while frames < m.count && us < RECENT_US {
+        us += back(m, frames)
+        frames += 1
+    }
+    // A copy on the stack; its unused slots are zero and sort to the front.
+    let sorted = [0u32; 600]
+    for i in 0..m.count { sorted[i] = m.gaps[i] }
+    sorted.sort()
+    let unused = WINDOW - m.count
+    let p99 = sorted[unused + (m.count * 99 + 99) / 100 - 1].to_u64()
+    Readout {
+        fps: rate(frames, us)
+        average: rate(m.count, m.total_us)
+        low: rate(1, p99)
+        worst_ms: (sorted[WINDOW - 1].to_u64() + 500) / 1000
+    }
+}
+
+/// Replaces `shown` at most four times a second.
+pub fn Meter.refresh(mut m: Meter, now_ns: u64, mut shown: Readout) {
+    if now_ns < m.refreshed_ns + REFRESH_NS { return }
+    m.refreshed_ns = now_ns
+    shown = m.read()
+}
+
+/// `value` right aligned in three cells, so the text does not move when digits change.
+fn cell(value: u64) -> str {
+    if value == 0 { return "  –" }
+    if value < 10 { return "  $value" }
+    if value < 100 { return " $value" }
+    "$value"
+}
+
+pub fn readout_lines(r: Readout) -> (str, str) {
+    ("FPS ${cell(r.fps)} · avg ${cell(r.average)}", "1% low ${cell(r.low)} · worst ${cell(r.worst_ms)} ms")
+}

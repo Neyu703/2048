@@ -8,6 +8,8 @@ pub enum Msg {
     Touch
     /// The current gesture travelled far enough; it moves only once.
     Swipe(Dir)
+    /// Shows or hides the frame rate.
+    TogglePerf
     Undo
     NewGame
     KeepGoing
@@ -32,6 +34,8 @@ pub struct Session {
     pub started: bool = false
     /// The current gesture has already moved.
     pub swiped: bool = false
+    pub perf_shown: bool = false
+    pub readout: Readout = Readout {}
 }
 
 pub fn Session.blank() -> Session {
@@ -84,6 +88,7 @@ pub fn Session.apply(mut s: Session, msg: Msg) -> bool {
     match msg {
         Msg.Move(dir) => return move_tiles(mut s, dir)
         Msg.Touch => s.swiped = false
+        Msg.TogglePerf => s.perf_shown = !s.perf_shown
         Msg.Swipe(dir) => {
             s.swiped = true
             return move_tiles(mut s, dir)

@@ -37,8 +37,6 @@ test "the board always fits the viewport" {
     }
     assert layout(844.0, 390.0).landscape
     assert !layout(390.0, 844.0).landscape
-    assert layout(390.0, 844.0).hint
-    assert !layout(320.0, 480.0).hint
     assert layout(428.0, 926.0).tall
     assert !layout(428.0, 740.0).tall
 }
@@ -78,18 +76,19 @@ priv struct App {
     model: Session
     surface: ui.web.Surface<Msg>
     saved: str
+    meter: Meter
 }
 
 /// A surface showing the saved game `saved`, drawn once.
 priv fn open_with(width: f32, height: f32, saved: str) -> App {
-    let app = App { model: Session.blank(), surface: ui.web.Surface.open<Msg>(width, height, false), saved: "" }
+    let app = App { model: Session.blank(), surface: ui.web.Surface.open<Msg>(width, height, false), saved: "", meter: Meter.new() }
     assert restore(mut app.model, std.bytes.of_str(saved))
     frame(mut app, 1, 0, 0, 0)
     app
 }
 
 priv fn frame(mut app: App, at_ms: u64, kind: u32, a: i32, b: i32) {
-    let header = advance(mut app.model, mut app.surface, at_ms * 1_000_000, kind, 0, a, b)
+    let header = advance(mut app.model, mut app.surface, mut app.meter, at_ms * 1_000_000, kind, 0, a, b)
     assert !header.quit
 }
 
@@ -158,7 +157,7 @@ test "the win and game over screens draw at every size" {
 
 /// The buttons the host is told about, plus the swipe area.
 priv fn controls(mut app: App) -> u32 {
-    let header = advance(mut app.model, mut app.surface, 1_000_000_000, 0, 0, 0, 0)
+    let header = advance(mut app.model, mut app.surface, mut app.meter, 1_000_000_000, 0, 0, 0, 0)
     header.controls
 }
 
@@ -202,4 +201,32 @@ test "the wasm exports wrap the same functions and reject unknown handles" {
     assert !load_game(h, std.bytes.of_str(TWO_TWOS))
     assert save_game(h, mut out) == 0
     assert step_surface(h, 2_000_000, 0, 0, 0, 0, mut header) == 0
+}
+
+test "the title shows the frame rate, by tap or key, and a swipe there still moves" {
+    let app = open_with(390.0, 844.0, TWO_TWOS)
+    // The title is centred at the top of a tall phone.
+    let tap_x: i32 = 195 * 16
+    let title_y = (layout(390.0, 844.0).top + 30.0).to_i32() * 16
+    frame(mut app, 10, ui.engine.EV_DOWN, tap_x, title_y)
+    frame(mut app, 20, ui.engine.EV_UP, tap_x, title_y)
+    assert app.model.perf_shown
+    assert app.model.turn == 0
+    press(mut app, 30, 'f')
+    assert !app.model.perf_shown
+    frame(mut app, 40, ui.engine.EV_DOWN, tap_x, title_y)
+    frame(mut app, 50, ui.engine.EV_MOVE, tap_x - 1600, title_y)
+    frame(mut app, 60, ui.engine.EV_UP, tap_x - 1600, title_y)
+    assert !app.model.perf_shown
+    assert app.model.turn == 1
+}
+
+test "animation frames reach the meter, resting does not" {
+    let app = open_with(390.0, 844.0, TWO_TWOS)
+    press(mut app, 10, 'a')
+    for i in 1..=60u64 { frame(mut app, 10 + i * 16, 0, 0, 0) }
+    let counted = app.meter.count
+    assert counted > 5 && counted < 60
+    frame(mut app, 5000, 0, 0, 0)
+    assert app.meter.count == counted
 }

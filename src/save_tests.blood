@@ -70,3 +70,15 @@ test "property: any damaged save is either rejected or well formed" {
         assert count_empty(s.game) < CELLS
     }
 }
+
+test "the frame rate setting is saved, and older saves still load" {
+    let s = played()
+    let old = encode(s)
+    assert !decode(old).unwrap_or(s).perf_shown
+    s.perf_shown = true
+    let loaded = decode(encode(s)).unwrap_or(Session.blank())
+    assert loaded.perf_shown
+    assert loaded.started
+    assert decode("$old;x").is_none()
+    assert decode("$old;p;p").is_none()
+}

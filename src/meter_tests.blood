@@ -1,0 +1,94 @@
+namespace blood2048
+
+/// Feeds one animation of `frames` gaps of `ms` each, starting at `from_ms`; returns its end.
+priv fn animate(mut m: Meter, from_ms: u64, frames: u64, ms: u64) -> u64 {
+    let at = from_ms * 1_000_000
+    m.follow(at, true)
+    for _ in 0..frames {
+        at += ms * 1_000_000
+        m.frame(at)
+        m.follow(at, true)
+    }
+    m.follow(at, false)
+    at / 1_000_000
+}
+
+test "nothing is shown before there is enough data" {
+    let m = Meter.new()
+    assert m.read() == Readout {}
+    let _ = animate(mut m, 0, 9, 16)
+    assert m.read() == Readout {}
+    let (first, second) = readout_lines(m.read())
+    assert first == "FPS   – · avg   –"
+    assert second == "1% low   – · worst   – ms"
+}
+
+test "pauses between animations are not frames" {
+    let m = Meter.new()
+    let end = animate(mut m, 0, 20, 20)
+    let _ = animate(mut m, end + 5000, 20, 20)
+    assert m.count == 40
+    assert m.read() == Readout { fps: 50, average: 50, low: 50, worst_ms: 20 }
+}
+
+test "average is frames over animated time, lows come from the slowest" {
+    let m = Meter.new()
+    let end = animate(mut m, 0, 98, 10)
+    let _ = animate(mut m, end, 2, 100)
+    let r = m.read()
+    // 100 frames in 1180 ms; the mean of the rates would be 98.
+    assert r.average == 85
+    assert r.low == 10
+    assert r.worst_ms == 100
+    assert r.fps < r.average
+}
+
+test "a single slow frame stays out of the 1 % low" {
+    let m = Meter.new()
+    let end = animate(mut m, 0, 199, 10)
+    let _ = animate(mut m, end, 1, 50)
+    assert m.read().low == 100
+    assert m.read().worst_ms == 50
+}
+
+test "the window forgets the oldest frames" {
+    let m = Meter.new()
+    let end = animate(mut m, 0, 100, 50)
+    let _ = animate(mut m, end, WINDOW, 10)
+    assert m.count == WINDOW
+    assert m.total_us == WINDOW * 10_000
+    assert m.read() == Readout { fps: 100, average: 100, low: 100, worst_ms: 10 }
+}
+
+test "suspended pages, clocks standing still and tiny gaps are ignored" {
+    let m = Meter.new()
+    m.follow(1_000_000, true)
+    m.frame(1_000_000)
+    m.frame(1_000_500)
+    m.frame(3_000_000_000)
+    assert m.count == 0
+    // Without a running animation a tick is the first frame of a new one.
+    m.follow(0, false)
+    m.frame(20_000_000)
+    assert m.count == 0
+}
+
+test "the text changes at most four times a second" {
+    let m = Meter.new()
+    let end = animate(mut m, 0, 20, 16)
+    let shown = Readout {}
+    m.refresh(end * 1_000_000, mut shown)
+    assert shown.fps == 63
+    let later = animate(mut m, end, 4, 100)
+    m.refresh((end + 249) * 1_000_000, mut shown)
+    assert shown.fps == 63
+    m.refresh(later * 1_000_000, mut shown)
+    assert shown.fps < 63
+}
+
+test "digits keep their width" {
+    let (a, _) = readout_lines(Readout { fps: 7, average: 60, low: 1, worst_ms: 120 })
+    let (b, _) = readout_lines(Readout { fps: 120, average: 9, low: 1, worst_ms: 1 })
+    assert a == "FPS   7 · avg  60"
+    assert b == "FPS 120 · avg   9"
+}

@@ -1,4 +1,4 @@
-/// The saved-game text: `1;best;game;previous`, where a game is
+/// The saved-game text: `1;best;game;previous`, plus `;p` while the frame rate is shown, where a game is
 /// `score,flags,rng,` followed by 16 tile exponents and `previous` may be empty.
 /// The host treats it as an opaque string, so everything is validated here.
 namespace blood2048
@@ -30,6 +30,7 @@ pub fn encode(s: Session) -> str {
     push_game(mut out, s.game)
     out.push(";")
     if s.previous is .Some(previous) { push_game(mut out, previous) }
+    if s.perf_shown { out.push(";p") }
     out
 }
 
@@ -68,9 +69,11 @@ fn read_game(text: str, first_id: u32) -> Game fails { BadSave } {
 fn read_session(text: str) -> Session fails { BadSave } {
     if text.len() > MAX_SAVE_BYTES { fail BadSave {} }
     let parts = text.split(";")
-    if parts.len() != 4 || parts[0] != "1" { fail BadSave {} }
+    let shown = parts.len() == 5 && parts[4] == "p"
+    if (parts.len() != 4 && !shown) || parts[0] != "1" { fail BadSave {} }
     let s = Session.blank()
     s.best = number(parts[1])?
+    s.perf_shown = shown
     s.game = read_game(parts[2], 1)?
     if !parts[3].is_empty() {
         // Undo restores this game's tiles, so they need ids of their own.

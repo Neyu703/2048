@@ -27,36 +27,68 @@ pub fn draw(s: Session, mut v: ui.View<Msg>) {
         if l.landscape {
             v.row("wide", ui.Box { w: .Hug, gap: l.column_gap, align: .Center }) { v =>
                 v.col("side", ui.Box { w: .Fixed { pt: SIDEBAR_WIDTH }, gap: SPACE + 4.0, align: .Center }) { v =>
-                    wordmark(mut v, 48.0)
+                    title(mut v, s, 48.0)
                     scores(mut v, s, SIDEBAR_WIDTH)
                     actions(mut v, s, SIDEBAR_WIDTH)
+                    footnote(mut v, s, SIDEBAR_WIDTH, false)
                 }
                 board(mut v, s, l)
             }
         } else {
             if l.tall {
                 v.col("head", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: TALL_HEADER_HEIGHT }, align: .Center, justify: .SpaceBetween }) { v =>
-                    wordmark(mut v, l.title)
+                    title(mut v, s, l.title)
                     scores(mut v, s, l.board)
                 }
             } else {
                 v.row("head", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: HEADER_HEIGHT }, justify: .SpaceBetween, align: .Center }) { v =>
-                    wordmark(mut v, l.title)
+                    title(mut v, s, l.title)
                     scores(mut v, s, std.num.clamp<f32>(l.board * 0.54, 152.0, 224.0))
                 }
             }
             board(mut v, s, l)
             actions(mut v, s, l.board)
-            if l.hint { hint(mut v, s, l) }
+            footnote(mut v, s, l.board, true)
         }
     }
 }
 
-/// Shown until the first move; its space stays, so nothing jumps.
-fn hint(mut v: ui.View<Msg>, s: Session, l: Layout) {
-    let text = if s.turn == 0 && status(s.game) == .Playing { "Swipe to move" } else { "" }
-    v.col("tip", ui.Box { w: .Fixed { pt: l.board }, h: .Fixed { pt: HINT_HEIGHT }, justify: .Center }) { v =>
-        note(mut v, "hint", text, 15.0, TEXT_MUTED)
+/// The frame rate when asked for, else the hint until the first move. The space always stays,
+/// so nothing jumps.
+fn footnote(mut v: ui.View<Msg>, s: Session, width: f32, hint: bool) {
+    v.col("tip", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: NOTE_HEIGHT }, justify: .Center }) { v =>
+        if s.perf_shown {
+            let (now, worst) = readout_lines(s.readout)
+            let st = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_TABULAR_MONO, .Center), color: .Some(paint(TEXT_MUTED)) })
+            v.text_box("rate", now, .Fill, .Hug, st)
+            v.text_box("lows", worst, .Fill, .Hug, st)
+        } else {
+            let first = hint && s.turn == 0 && status(s.game) == .Playing
+            note(mut v, "hint", if first { "Swipe to move" } else { "" }, 15.0, TEXT_MUTED)
+        }
+    }
+}
+
+/// A tap on the title shows the frame rate; a swipe that starts there still moves.
+fn title_message(e: ui.DragEvent, swiped: bool) -> Option<Msg> {
+    if e.kind is .End && !swiped && swipe(e.x - e.start_x, e.y - e.start_y).is_none() {
+        return .Some(.TogglePerf)
+    }
+    swipe_message(e, swiped)
+}
+
+/// The wordmark with a button over it, at least a fingertip high.
+fn title(mut v: ui.View<Msg>, s: Session, height: f32) {
+    let l = Lettering { ux: height / 7.0, uy: height / 6.6, stroke: height / 6.0 }
+    let size = ui.Size { w: lettering_width("2048", l), h: lettering_height(l) }
+    let box = ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: std.num.max<f32>(size.h, 44.0) }, align: .Center, justify: .Center }
+    v.stack("title", box) { v =>
+        v.canvas("wordmark", size) { c, _ => paint_digits(mut c, "2048", l, paint(ACCENT_HOVER)) }
+        let id = v.scope_id().child("perf")
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 8.0, focus_for: id })
+        v.button_box("perf", "", .Fill, .Fill, st, .TogglePerf)
+        v.describe_label(if s.perf_shown { "2048. Hide frame rate" } else { "2048. Show frame rate" })
+        v.on_drag({ e => title_message(e, s.swiped) })
     }
 }
 
@@ -86,18 +118,12 @@ fn bind_keys(mut v: ui.View<Msg>) {
     bind_letter(mut v, 'd', .Move(.Right))
     bind_letter(mut v, 'r', .NewGame)
     bind_letter(mut v, 'u', .Undo)
+    bind_letter(mut v, 'f', .TogglePerf)
 }
 
 fn note(mut v: ui.View<Msg>, key: str, text: str, size: f32, ink: u32) {
     let st = v.style(ui.Style { font: ui.Font.aligned(size, ui.FACE_MEDIUM, .Center), color: .Some(paint(ink)) })
     v.text_box(key, text, .Fill, .Hug, st)
-}
-
-fn wordmark(mut v: ui.View<Msg>, height: f32) {
-    let l = Lettering { ux: height / 7.0, uy: height / 6.6, stroke: height / 6.0 }
-    let size = ui.Size { w: lettering_width("2048", l), h: lettering_height(l) }
-    v.canvas("wordmark", size) { c, _ => paint_digits(mut c, "2048", l, paint(ACCENT_HOVER)) }
-    v.describe_label("2048")
 }
 
 fn score_box(mut v: ui.View<Msg>, key: str, label: str, value: u64, width: f32) {
