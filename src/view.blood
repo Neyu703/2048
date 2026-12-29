@@ -58,8 +58,8 @@ pub fn draw(s: Session, mut v: ui.View<Msg>) {
 fn footnote(mut v: ui.View<Msg>, s: Session, width: f32, hint: bool) {
     v.col("tip", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: NOTE_HEIGHT }, justify: .Center }) { v =>
         if s.perf_shown {
-            let (now, worst) = readout_lines(s.readout)
-            let st = v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_TABULAR_MONO, .Center), color: .Some(paint(TEXT_MUTED)) })
+            let (now, worst) = readout_lines(s.readout, s.build)
+            let st = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_TABULAR_MONO, .Center), color: .Some(paint(TEXT_MUTED)) })
             v.text_box("rate", now, .Fill, .Hug, st)
             v.text_box("lows", worst, .Fill, .Hug, st)
         } else {

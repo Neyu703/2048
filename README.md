@@ -6,7 +6,9 @@
 
 Swipe, or use the arrow keys or WASD. `R` starts a new game, `U` undoes the last move.
 Tap the title (or press `F`) to see the frame rate.
-On an iPhone, "Add to Home Screen" in Safari opens it full screen like an app.
+On an iPhone, "Add to Home Screen" in Safari opens it full screen like an app. It checks for a new
+version whenever it comes back to the front and reloads itself between moves; the board and best
+score stay. The frame rate display ends with the id of the running build.
 Add `?log` to the address to get a button that shares a short diagnostics report (or copies it).
 The board and your best score stay in your browser.
 

@@ -193,6 +193,7 @@ test "bad saves leave the game alone" {
 test "the wasm exports wrap the same functions and reject unknown handles" {
     let h = open_surface(390.0, 844.0, true)
     assert load_game(h, std.bytes.of_str(TWO_TWOS))
+    set_build(h, 0x0a3f00c1)
     let header = [0u32; 32]
     assert step_surface(h, 1_000_000, 0, 0, 0, 0, mut header) != 0
     let out = [0u8; 1024]
@@ -200,6 +201,7 @@ test "the wasm exports wrap the same functions and reject unknown handles" {
     assert close_surface(h)
     assert !load_game(h, std.bytes.of_str(TWO_TWOS))
     assert save_game(h, mut out) == 0
+    set_build(h, 1)
     assert step_surface(h, 2_000_000, 0, 0, 0, 0, mut header) == 0
 }
 

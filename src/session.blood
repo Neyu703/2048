@@ -36,6 +36,8 @@ pub struct Session {
     pub swiped: bool = false
     pub perf_shown: bool = false
     pub readout: Readout = Readout {}
+    /// Id of the deployed build, 0 when unknown. Not saved.
+    pub build: u32 = 0
 }
 
 pub fn Session.blank() -> Session {

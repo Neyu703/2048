@@ -102,6 +102,13 @@ fn cell(value: u64) -> str {
     "$value"
 }
 
-pub fn readout_lines(r: Readout) -> (str, str) {
-    ("FPS ${cell(r.fps)} · avg ${cell(r.average)}", "1% low ${cell(r.low)} · worst ${cell(r.worst_ms)} ms")
+/// Eight lower case hex digits.
+fn hex(id: u32) -> str {
+    std.enc.hex_str([(id >> 24).to_u8(), (id >> 16).to_u8(), (id >> 8).to_u8(), id.to_u8()])
+}
+
+/// The two lines of the display; the first ends with the build id when there is one.
+pub fn readout_lines(r: Readout, build: u32) -> (str, str) {
+    let version = if build == 0 { "" } else { " · ${hex(build)}" }
+    ("FPS ${cell(r.fps)} · avg ${cell(r.average)}$version", "1% low ${cell(r.low)} · worst ${cell(r.worst_ms)} ms")
 }

@@ -18,7 +18,7 @@ test "nothing is shown before there is enough data" {
     assert m.read() == Readout {}
     let _ = animate(mut m, 0, 9, 16)
     assert m.read() == Readout {}
-    let (first, second) = readout_lines(m.read())
+    let (first, second) = readout_lines(m.read(), 0)
     assert first == "FPS   – · avg   –"
     assert second == "1% low   – · worst   – ms"
 }
@@ -87,8 +87,13 @@ test "the text changes at most four times a second" {
 }
 
 test "digits keep their width" {
-    let (a, _) = readout_lines(Readout { fps: 7, average: 60, low: 1, worst_ms: 120 })
-    let (b, _) = readout_lines(Readout { fps: 120, average: 9, low: 1, worst_ms: 1 })
+    let (a, _) = readout_lines(Readout { fps: 7, average: 60, low: 1, worst_ms: 120 }, 0)
+    let (b, _) = readout_lines(Readout { fps: 120, average: 9, low: 1, worst_ms: 1 }, 0)
     assert a == "FPS   7 · avg  60"
     assert b == "FPS 120 · avg   9"
+}
+
+test "the build id is shown with leading zeros" {
+    let (a, _) = readout_lines(Readout { fps: 60, average: 60 }, 0x0a3f00c1)
+    assert a == "FPS  60 · avg  60 · 0a3f00c1"
 }

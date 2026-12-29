@@ -68,7 +68,7 @@ fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys
         scripts.push("$host/$file")
     }
     let sources: Vec<str> = []
-    for file in ["glue.js", "log.js", "index.html"] {
+    for file in ["glue.js", "log.js", "update.js", "index.html"] {
         sources.push("web/$file")
     }
     let all: Vec<str> = []
@@ -82,7 +82,7 @@ fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys
     for file in ["abi.js", "editor.js", "host.js", "render.js", "trap.js", "window.js"] {
         copy("$host/$file", "$id/$file")?
     }
-    for file in ["glue.js", "log.js"] {
+    for file in ["glue.js", "log.js", "update.js"] {
         copy("web/$file", "$id/$file")?
     }
     for file in ["manifest.webmanifest", "blood-licence.txt"] {

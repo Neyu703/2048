@@ -1,6 +1,13 @@
 // The only hand-written JavaScript: what Blood's browser host does not offer yet.
 const STORE = 'blood-2048'
+// A save this build cannot read is put aside here before anything overwrites it.
+const UNREADABLE = 'blood-2048-unreadable'
+const build = new URL('.', import.meta.url).pathname.split('/').at(-2)
+// Ask the browser not to evict the save; a refusal changes nothing.
+navigator.storage?.persist?.().catch(() => {})
 const LIMIT = 1024
+
+import { keepFresh } from './update.js'
 
 // The host forwards single characters only, so the arrow keys arrive in Blood as WASD.
 const arrows = { ArrowUp: 'w', ArrowLeft: 'a', ArrowDown: 's', ArrowRight: 'd' }
@@ -22,30 +29,43 @@ WebAssembly.instantiate = async (bytes, imports) => {
   const wasm = instance.exports
   let buffer = 0
   let started = false
+  let writable = true
+  // Header flags of the last frame: animating, or waiting for a timer.
+  let working = 0
   const view = () => new Uint8Array(wasm.memory.buffer, buffer, LIMIT)
   const exports = {
     ...wasm,
     open_surface(...args) {
       const handle = wasm.open_surface(...args)
       buffer = wasm.blood_alloc(LIMIT, 1)
+      wasm.set_build(handle, parseInt(build, 16))
       try {
-        const saved = new TextEncoder().encode(localStorage.getItem(STORE) ?? '')
+        const text = localStorage.getItem(STORE) ?? ''
+        const saved = new TextEncoder().encode(text)
+        let loaded = false
         if (saved.length && saved.length <= LIMIT) {
           view().set(saved)
-          wasm.load_game(handle, buffer, saved.length)
+          loaded = wasm.load_game(handle, buffer, saved.length)
         }
-      } catch { /* storage is blocked: play without saving */ }
+        if (text && !loaded) {
+          writable = false
+          localStorage.setItem(UNREADABLE, text)
+          writable = true
+        }
+      } catch { /* storage is blocked or full: play without saving */ }
       return handle
     },
     step_surface(handle, ...args) {
       const result = wasm.step_surface(handle, ...args)
       // The game is up, so a later stale page may reload itself again.
       if (!started) try { sessionStorage.removeItem('blood-2048-retry'); started = true } catch { /* as above */ }
+      working = new DataView(wasm.memory.buffer, args[5], 8).getUint32(4, true) & 12
       const length = wasm.save_game(handle, buffer, LIMIT)
-      if (length) try { localStorage.setItem(STORE, new TextDecoder().decode(view().slice(0, length))) } catch { /* as above */ }
+      if (length && writable) try { localStorage.setItem(STORE, new TextDecoder().decode(view().slice(0, length))) } catch { /* as above */ }
       return result
     },
   }
+  keepFresh(build, () => working !== 0)
   return { module, instance: { exports } }
 }
 

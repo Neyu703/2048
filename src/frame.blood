@@ -161,7 +161,9 @@ pub fn advance(
 pub fn restore(mut model: Session, data: [u8]) -> bool {
     let .Ok(text) = try std.text.from_utf8_slice(data) else { return false }
     let .Some(session) = decode(text) else { return false }
+    let build = model.build
     model = session
+    model.build = build
     true
 }
 
@@ -174,6 +176,14 @@ pub fn snapshot(model: Session, mut saved: str, mut out: [u8]) -> u32 {
     let len = text.len().to_u32()
     saved = move text
     len
+}
+
+/// The id of the deployed build, shown with the frame rate. The page knows it, the module cannot.
+@export("set_build")
+pub fn set_build(handle: u64, id: u32) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.build = id
 }
 
 /// Restores a saved game; false leaves the surface untouched.
