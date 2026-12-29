@@ -98,6 +98,27 @@ test "a won game waits for keep going" {
     assert s.apply(.Move(.Right))
 }
 
+test "new game can be undone, even after tapping it twice" {
+    let s = started([2, 2, 0, 0])
+    let _ = s.apply(.Move(.Left))
+    let before = s.game
+    let _ = s.apply(.NewGame)
+    let _ = s.apply(.NewGame)
+    let loaded = decode(encode(s)).unwrap_or(Session.blank())
+    assert !loaded.apply(.Undo)
+    assert loaded.game.score == before.score
+    for i in 0..CELLS { assert loaded.game.cells[i].value == before.cells[i].value }
+    assert !s.apply(.Undo)
+    assert same_board(s.game, before)
+}
+
+test "a new game on an untouched board has nothing to undo" {
+    let s = Session.blank()
+    s.start(3)
+    let _ = s.apply(.NewGame)
+    assert s.previous.is_none()
+}
+
 test "new game keeps the best score and fresh ids" {
     let s = started([2, 2, 0, 0])
     let _ = s.apply(.Move(.Left))
@@ -105,7 +126,7 @@ test "new game keeps the best score and fresh ids" {
     assert !s.apply(.NewGame)
     assert s.best == 4
     assert s.game.score == 0
-    assert s.previous.is_none()
+    assert s.previous.is_some()
     assert !s.settling
     assert count_empty(s.game) == 14
     assert s.game.next_id == next_id + 2

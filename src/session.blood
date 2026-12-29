@@ -56,6 +56,9 @@ fn land(mut s: Session) {
     s.ghost_count = 0
 }
 
+/// No merge yet and only the two dealt tiles.
+fn untouched(g: Game) -> bool { g.score == 0 && count_empty(g) == CELLS - 2 }
+
 fn move_tiles(mut s: Session, dir: Dir) -> bool {
     if status(s.game) != .Playing { return false }
     let before = s.game
@@ -102,8 +105,9 @@ pub fn Session.apply(mut s: Session, msg: Msg) -> bool {
             }
         }
         Msg.NewGame => {
+            // A second tap must not replace the game worth keeping with an untouched board.
+            if !untouched(s.game) { s.previous = .Some(s.game) }
             s.game = new_game(mix(s.game.rng ^ s.entropy), s.game.next_id)
-            s.previous = .None
             s.turn += 1
             land(mut s)
         }
