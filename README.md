@@ -5,7 +5,8 @@
 **Play: https://neyu703.github.io/blood-2048/**
 
 Swipe, or use the arrow keys or WASD. `R` starts a new game, `U` undoes the last move.
-Tap the title (or press `F`) to see the frame rate.
+Tap the title (or press `F`) to see the frame rate. While it is shown the game draws continuously,
+which costs battery.
 On an iPhone, "Add to Home Screen" in Safari opens it full screen like an app. It checks for a new
 version whenever it comes back to the front and reloads itself between moves; the board and best
 score stay. The frame rate display ends with the id of the running build.

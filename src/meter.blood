@@ -1,5 +1,5 @@
-/// Frame rate over the last animated frames. The game draws on demand, so only gaps between
-/// consecutive frames of one animation count; the pause before the next one is not a dip.
+/// Frame rate over the last frames. The game draws on demand unless the display is on, so only
+/// gaps between consecutive frames of one animation count; a pause is never a dip.
 namespace blood2048
 
 pub const WINDOW: u64 = 600
@@ -88,11 +88,23 @@ pub fn Meter.read(m: Meter) -> Readout {
     }
 }
 
-/// Replaces `shown` at most four times a second.
-pub fn Meter.refresh(mut m: Meter, now_ns: u64, mut shown: Readout) {
-    if now_ns < m.refreshed_ns + REFRESH_NS { return }
+/// Forgets every frame, so that what follows starts from an empty window.
+pub fn Meter.reset(mut m: Meter) {
+    m.count = 0
+    m.next = 0
+    m.total_us = 0
+    m.previous = .None
+    m.refreshed_ns = 0
+}
+
+/// Replaces `shown` at most four times a second; true when it now reads differently.
+pub fn Meter.refresh(mut m: Meter, now_ns: u64, mut shown: Readout) -> bool {
+    if now_ns < m.refreshed_ns + REFRESH_NS { return false }
     m.refreshed_ns = now_ns
-    shown = m.read()
+    let next = m.read()
+    if next == shown { return false }
+    shown = next
+    true
 }
 
 /// `value` right aligned in three cells, so the text does not move when digits change.

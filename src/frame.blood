@@ -9,6 +9,19 @@ struct State {
     meter: Meter
     /// Display time of the frame about to be drawn, if this step is one.
     vsync: Option<u64> = Option.None
+    motion: Motion = Motion {}
+}
+
+/// How long after a move its springs may still be moving tiles.
+const SLIDE_NS: u64 = 500_000_000
+
+/// What was last moved. The host only says whether frames are wanted, and with the frame rate
+/// on they always are.
+@derive(Copy)
+pub struct Motion {
+    pub turn: u64 = 0
+    pub since_ns: u64 = 0
+    pub sliding: bool = false
 }
 
 @export("open_surface")
@@ -35,6 +48,7 @@ pub fn step_surface(
     let stamp = s.vsync
     s.vsync = .None
     let h = advance(mut s.model, mut s.surface, mut s.meter, stamp, now_ns, kind, mods, a, b)
+    s.motion.watch(s.model, now_ns, h.wakeup is .Now)
     ui.web.write_header(h, mut header)
 }
 
@@ -151,11 +165,13 @@ pub fn advance(
     stamp: Option<u64>, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32,
 ) -> ui.web.FrameHeader {
     model.start(now_ns)
+    let shown = model.perf_shown
     // Frame ticks carry no chance; only the player's inputs do.
     if kind != 0 { model.stir(now_ns) }
     // Only animation frames carry a stamp; input can arrive between two of them.
     if stamp is .Some(at) { meter.frame(at) }
-    meter.refresh(now_ns, mut model.readout)
+    // Nothing else redraws the text while the board is at rest.
+    if meter.refresh(now_ns, mut model.readout) && shown { surface.win.invalidate() }
     let header = surface.step_with(mut model, now_ns, kind, mods, a, b, draw, on)
     // Whatever ends the animation, the pause after it is not a gap.
     if !(header.wakeup is .Now) {
@@ -163,7 +179,21 @@ pub fn advance(
     } else if stamp is .Some(at) {
         meter.follow(at)
     }
+    // Switched on: measure from here, not from the frames of earlier animations.
+    if model.perf_shown && !shown {
+        meter.reset()
+        model.readout = Readout {}
+    }
     header
+}
+
+/// Whether tiles are on their way, after a step at `now_ns`.
+pub fn Motion.watch(mut m: Motion, model: Session, now_ns: u64, animating: bool) {
+    if model.turn != m.turn {
+        m.turn = model.turn
+        m.since_ns = now_ns
+    }
+    m.sliding = model.settling || (m.turn > 0 && animating && now_ns < m.since_ns + SLIDE_NS)
 }
 
 /// Replaces `model` with the saved game in `data`; false leaves it untouched.
@@ -185,6 +215,23 @@ pub fn snapshot(model: Session, mut saved: str, mut out: [u8]) -> u32 {
     let len = text.len().to_u32()
     saved = move text
     len
+}
+
+/// True while tiles move; the page must not reload then.
+@export("is_sliding")
+pub fn is_sliding(handle: u64) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.motion.sliding
+}
+
+/// Empties the frame rate window, for a page that was out of sight.
+@export("reset_meter")
+pub fn reset_meter(handle: u64) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.meter.reset()
+    s.model.readout = Readout {}
 }
 
 /// The `requestAnimationFrame` timestamp of the next step. It times the meter only: it can lie

@@ -34,7 +34,10 @@ const setItem = Storage.prototype.setItem
 Storage.prototype.setItem = function (key, value) {
   setItem.call(this, key, value)
   if (key !== 'blood-2048' || cells(value) === board) return
+  const dealt = board === undefined
   board = cells(value)
+  // The first board of a fresh install is not a move.
+  if (dealt) return
   totals.moves++
   if (swipe && !swipe.delay) swipe.moved = true
 }
@@ -92,7 +95,8 @@ window.requestAnimationFrame = (callback) => {
       totals.slow++
       keep(slow, `slow @${(start / 1000).toFixed(1)}s gap ${gap} draw ${draw.toFixed(1)}`, 5)
     }
-    if (swipe) {
+    // With the frame rate on, frames never stop: a swipe only owns those around its own slide.
+    if (swipe && (!swipe.duration || start - swipe.start < swipe.duration + 500)) {
       swipe.frames++
       swipe.worst = Math.max(swipe.worst, gap)
       if (swipe.moved && !swipe.delay) swipe.delay = Math.round(end - swipe.start)

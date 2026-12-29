@@ -58,6 +58,7 @@ pub fn draw(s: Session, mut v: ui.View<Msg>) {
 fn footnote(mut v: ui.View<Msg>, s: Session, width: f32, hint: bool) {
     v.col("tip", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: NOTE_HEIGHT }, justify: .Center }) { v =>
         if s.perf_shown {
+            heartbeat(mut v)
             let (now, worst) = readout_lines(s.readout, s.build)
             let st = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_TABULAR_MONO, .Center), color: .Some(paint(TEXT_MUTED)) })
             v.text_box("rate", now, .Fill, .Hug, st)
@@ -66,6 +67,16 @@ fn footnote(mut v: ui.View<Msg>, s: Session, width: f32, hint: bool) {
             let first = hint && s.turn == 0 && status(s.game) == .Playing
             note(mut v, "hint", if first { "Swipe to move" } else { "" }, 15.0, TEXT_MUTED)
         }
+    }
+}
+
+/// One invisible drifting stroke: the host keeps drawing frames for as long as it is declared,
+/// without building the view again.
+fn heartbeat(mut v: ui.View<Msg>) {
+    v.canvas("heartbeat", ui.Size { w: 1.0, h: 1.0 }) { c, _ =>
+        let drift: ui.canvas.Drift = .Breathe { period_ns: 1_000_000_000, low: 0.5 }
+        let style = ui.canvas.StrokeStyle { width: 1.0, ink: paint(STAGE), drift }
+        c.line(ui.canvas.Pt.new(0.0, 0.5), ui.canvas.Pt.new(1.0, 0.5), style)
     }
 }
 

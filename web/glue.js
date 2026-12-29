@@ -38,13 +38,16 @@ WebAssembly.instantiate = async (bytes, imports) => {
   let buffer = 0
   let started = false
   let writable = true
-  // Header flags of the last frame: animating, or waiting for a timer.
-  let working = 0
+  let saved = false
+  let game = 0
+  // A frame rate window never spans the time the page was out of sight.
+  addEventListener('visibilitychange', () => { if (game && document.visibilityState === 'visible') wasm.reset_meter(game) })
   const view = () => new Uint8Array(wasm.memory.buffer, buffer, LIMIT)
   const exports = {
     ...wasm,
     open_surface(...args) {
       const handle = wasm.open_surface(...args)
+      game = handle
       buffer = wasm.blood_alloc(LIMIT, 1)
       wasm.set_build(handle, parseInt(build, 16))
       try {
@@ -68,13 +71,14 @@ WebAssembly.instantiate = async (bytes, imports) => {
       const result = wasm.step_surface(handle, ...args)
       // The game is up, so a later stale page may reload itself again.
       if (!started) try { sessionStorage.removeItem('blood-2048-retry'); started = true } catch { /* as above */ }
-      working = new DataView(wasm.memory.buffer, args[5], 8).getUint32(4, true) & 12
-      const length = wasm.save_game(handle, buffer, LIMIT)
+      // Only input changes the save, so plain frames skip writing it out (args[1] is the event kind).
+      const length = !saved || args[1] !== 0 ? wasm.save_game(handle, buffer, LIMIT) : 0
+      saved = true
       if (length && writable) try { localStorage.setItem(STORE, new TextDecoder().decode(view().slice(0, length))) } catch { /* as above */ }
       return result
     },
   }
-  keepFresh(build, () => working !== 0)
+  keepFresh(build, () => game !== 0 && wasm.is_sliding(game) !== 0)
   return { module, instance: { exports } }
 }
 

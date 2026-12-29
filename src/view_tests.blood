@@ -241,3 +241,76 @@ test "the stamp times the meter, the game clock keeps running forwards" {
     assert close_surface(h)
     stamp_frame(h, 500_000)
 }
+
+/// Whether another frame is wanted after a tick at `at_ms`.
+priv fn wants_frames(mut app: App, at_ms: u64) -> bool {
+    let header = advance(mut app.model, mut app.surface, mut app.meter, .Some(at_ms * 1_000_000), at_ms * 1_000_000, 0, 0, 0, 0)
+    header.wakeup is .Now
+}
+
+/// Ticks every 16 ms; returns the time of the last one.
+priv fn run_frames(mut app: App, from_ms: u64, frames: u64) -> u64 {
+    for i in 1..=frames { frame(mut app, from_ms + i * 16, 0, 0, 0) }
+    from_ms + frames * 16
+}
+
+test "frames keep coming only while the frame rate is shown, also with reduced motion" {
+    let app = open_with(390.0, 844.0, TWO_TWOS)
+    let end = run_frames(mut app, 10, 60)
+    assert !wants_frames(mut app, end + 16)
+    press(mut app, end + 20, 'f')
+    let later = run_frames(mut app, end + 20, 120)
+    assert wants_frames(mut app, later + 16)
+    // At rest every frame counts, and the text is current.
+    assert app.meter.count > 100
+    assert app.model.readout.fps == 63
+    press(mut app, later + 20, 'f')
+    let after = run_frames(mut app, later + 20, 30)
+    assert !wants_frames(mut app, after + 16)
+
+    let calm = open_with(390.0, 844.0, TWO_TWOS)
+    calm.surface.win.prefer(.Reduced)
+    press(mut calm, 20, 'f')
+    let rested = run_frames(mut calm, 20, 60)
+    assert wants_frames(mut calm, rested + 16)
+}
+
+test "switching the display on starts from an empty window" {
+    let app = open_with(390.0, 844.0, TWO_TWOS)
+    press(mut app, 10, 'a')
+    let end = run_frames(mut app, 10, 40)
+    assert app.meter.count > 0
+    press(mut app, end + 10, 'f')
+    assert app.meter.count == 0
+    assert app.model.readout == Readout {}
+}
+
+test "sliding ends although frames keep coming" {
+    let app = open_with(390.0, 844.0, TWO_TWOS)
+    let motion = Motion {}
+    motion.watch(app.model, 1_000_000, true)
+    assert !motion.sliding
+    let _ = app.model.apply(.Move(.Left))
+    motion.watch(app.model, 2_000_000, true)
+    assert motion.sliding
+    let _ = app.model.apply(.Settle(app.model.turn))
+    motion.watch(app.model, 100_000_000, true)
+    assert motion.sliding
+    motion.watch(app.model, 600_000_000, true)
+    assert !motion.sliding
+    let _ = app.model.apply(.Move(.Right))
+    let _ = app.model.apply(.Settle(app.model.turn))
+    motion.watch(app.model, 700_000_000, false)
+    assert !motion.sliding
+}
+
+test "the new exports answer for known and unknown handles" {
+    let h = open_surface(390.0, 844.0, false)
+    let header = [0u32; 32]
+    assert step_surface(h, 1_000_000, 0, 0, 0, 0, mut header) != 0
+    assert !is_sliding(h)
+    reset_meter(h)
+    assert close_surface(h)
+    assert !is_sliding(h)
+    reset_meter(h)
+}
