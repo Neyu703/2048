@@ -21,6 +21,7 @@ WebAssembly.instantiate = async (bytes, imports) => {
   const { module, instance } = await instantiate(bytes, imports)
   const wasm = instance.exports
   let buffer = 0
+  let started = false
   const view = () => new Uint8Array(wasm.memory.buffer, buffer, LIMIT)
   const exports = {
     ...wasm,
@@ -38,6 +39,8 @@ WebAssembly.instantiate = async (bytes, imports) => {
     },
     step_surface(handle, ...args) {
       const result = wasm.step_surface(handle, ...args)
+      // The game is up, so a later stale page may reload itself again.
+      if (!started) try { sessionStorage.removeItem('blood-2048-retry'); started = true } catch { /* as above */ }
       const length = wasm.save_game(handle, buffer, LIMIT)
       if (length) try { localStorage.setItem(STORE, new TextDecoder().decode(view().slice(0, length))) } catch { /* as above */ }
       return result
@@ -47,4 +50,5 @@ WebAssembly.instantiate = async (bytes, imports) => {
 }
 
 if (new URLSearchParams(location.search).has('log')) await import('./log.js')
-await import('./host.js')
+// `recover` belongs to the page: a module that is gone must not leave it on "Loading".
+await import('./host.js').catch(recover)

@@ -23,7 +23,8 @@
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
   #surface { height: 100%; outline: none }
   p { position: fixed; inset: auto 16px 16px; margin: 0; text-align: center; overflow-wrap: anywhere }
-  #surface:has(#access button) ~ #loading, body:has(#error:not([hidden])) #loading { display: none }
+  #surface:has(#access button) ~ #loading, body:has(#error:not([hidden])) #loading, body:has(#stale:not([hidden])) :is(#loading, #error) { display: none }
+  #stale button { touch-action: manipulation; min-height: 48px; min-width: 144px; margin-top: 12px; border: 0; border-radius: 8px; background: #b3223a; color: #fff6f3; font: 600 16px system-ui }
   #error { color: #ffb3b3 }
 </style>
 <div id="surface" data-capture-scroll="true" tabindex="-1" role="application" aria-label="2048. Move with the arrow keys, WASD or a swipe.">
@@ -34,6 +35,24 @@
 <p id="loading">Loading…</p>
 <p id="error" role="alert" hidden></p>
 <noscript><p>This game needs JavaScript and WebAssembly.</p></noscript>
-<!-- A cached page may name a build that has been replaced since. -->
-<script type="module" src="glue.js" onerror="document.getElementById('loading').textContent = 'A new version is out: reload the page.'"></script>
+<div id="stale" hidden><p role="alert">The game could not load.<br><button type="button">Reload</button></p></div>
+<script>
+  // A cached page may name a build that has been replaced since. Fetching the page past the cache
+  // and reloading fixes that; try once by itself (the home screen app has no reload button).
+  const reload = () => fetch(location.href, { cache: 'reload' }).finally(() => location.reload())
+  function recover() {
+    try {
+      if (!sessionStorage.getItem('blood-2048-retry')) {
+        sessionStorage.setItem('blood-2048-retry', '1')
+        return reload()
+      }
+    } catch { /* no storage, so no guard against loops: leave it to the button */ }
+    document.getElementById('stale').hidden = false
+  }
+  document.querySelector('#stale button').onclick = reload
+  // The host reports a missing Wasm file in #error.
+  const failure = document.getElementById('error')
+  new MutationObserver(() => { if (failure.textContent.includes('surface.wasm')) recover() }).observe(failure, { childList: true })
+</script>
+<script type="module" src="glue.js" onerror="recover()"></script>
 </html>
