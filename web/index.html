@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<base href="__BUILD__/">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>2048 in Blood</title>
 <meta name="description" content="The 2048 sliding puzzle, written in the Blood programming language.">
@@ -11,8 +12,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="2048">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' rx='2' fill='%23b3223a'/></svg>">
 <style>
   html, body { margin: 0; overflow: hidden; overscroll-behavior: none; background: #161011; color: #f5ece8; font: 16px/1.5 system-ui, sans-serif }
@@ -33,5 +34,6 @@
 <p id="loading">Loading…</p>
 <p id="error" role="alert" hidden></p>
 <noscript><p>This game needs JavaScript and WebAssembly.</p></noscript>
-<script type="module" src="glue.js"></script>
+<!-- A cached page may name a build that has been replaced since. -->
+<script type="module" src="glue.js" onerror="document.getElementById('loading').textContent = 'A new version is out: reload the page.'"></script>
 </html>

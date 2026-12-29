@@ -3,6 +3,7 @@
 namespace build_site
 
 const OUT: str = "dist"
+const WASM: str = ".blood/surface.wasm"
 
 struct Missing { what: str }
 
@@ -31,35 +32,64 @@ fn copy(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write("$OUT/$to", std.sys.Fs.read(from)?)?
 }
 
-fn compile() needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
-    let cmd = std.sys.command("blood")
-    for part in ["build", "blood2048", "--cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "-o", "$OUT/surface.wasm"] {
+/// Runs `program` with `args`.
+fn run(program: str, args: [str]) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command(program)
+    for part in args {
         std.sys.arg(mut cmd, part)
     }
     let _ = std.sys.Process.run(cmd)?
 }
 
-/// The icons come from the game's own code, so they are a second program in the package.
-fn draw_icons() needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
-    let cmd = std.sys.command("blood")
-    std.sys.arg(mut cmd, "run")
-    std.sys.arg(mut cmd, "blood2048.icon.main")
-    let _ = std.sys.Process.run(cmd)?
+/// Eight hex digits that change whenever any of `files` does.
+fn build_id(files: [str]) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let crc: u32 = 0
+    for file in files {
+        crc = std.hash.crc32_from(crc, std.sys.Fs.read(file)?)
+    }
+    std.enc.hex_str([(crc >> 24).to_u8(), (crc >> 16).to_u8(), (crc >> 8).to_u8(), crc.to_u8()])
 }
 
 fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, Missing } {
     let lock = std.sys.Fs.read_text("package.lock")?
     let cache = cache_root()?
     let host = "$cache/${locked_hash(lock, "ui.web")?}/js"
+    run("rm", ["-rf", OUT])?
     std.sys.Fs.make_dir_all(OUT)?
-    compile()?
-    draw_icons()?
+    std.sys.Fs.make_dir_all(".blood")?
+    run("blood", ["build", "blood2048", "--cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "-o", WASM])?
+    // The icons come from the game's own code, so they are a second program in the package.
+    run("blood", ["run", "blood2048.icon.main"])?
+
+    // Everything that must match sits in one folder named after its content, so a browser can
+    // never combine files of two builds. The page itself points there with `<base>`.
+    let scripts: Vec<str> = []
     for file in ["abi.js", "editor.js", "host.js", "render.js", "trap.js", "window.js"] {
-        copy("$host/$file", file)?
+        scripts.push("$host/$file")
     }
-    for file in ["index.html", "glue.js", "log.js", "manifest.webmanifest", "blood-licence.txt"] {
+    let sources: Vec<str> = []
+    for file in ["glue.js", "log.js", "index.html"] {
+        sources.push("web/$file")
+    }
+    let all: Vec<str> = []
+    all.push(WASM.clone())
+    for file in scripts { all.push(file.clone()) }
+    for file in sources { all.push(file.clone()) }
+    let id = build_id(all)?
+    std.sys.Fs.make_dir_all("$OUT/$id")?
+
+    copy(WASM, "$id/surface.wasm")?
+    for file in ["abi.js", "editor.js", "host.js", "render.js", "trap.js", "window.js"] {
+        copy("$host/$file", "$id/$file")?
+    }
+    for file in ["glue.js", "log.js"] {
+        copy("web/$file", "$id/$file")?
+    }
+    for file in ["manifest.webmanifest", "blood-licence.txt"] {
         copy("web/$file", file)?
     }
+    let page = std.sys.Fs.read_text("web/index.html")?.replace("__BUILD__", id)
+    std.sys.write_text("$OUT/index.html", page)?
 }
 
 pub fn main() -> u8 {
