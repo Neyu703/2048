@@ -39,6 +39,14 @@ fn compile() needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero 
     let _ = std.sys.Process.run(cmd)?
 }
 
+/// The icons come from the game's own code, so they are a second program in the package.
+fn draw_icons() needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("blood")
+    std.sys.arg(mut cmd, "run")
+    std.sys.arg(mut cmd, "blood2048.icon.main")
+    let _ = std.sys.Process.run(cmd)?
+}
+
 fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, Missing } {
     let lock = std.sys.Fs.read_text("package.lock")?
     let cache = cache_root()?
@@ -46,11 +54,12 @@ fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys
     let ui = "$cache/${locked_hash(lock, "ui")?}"
     std.sys.Fs.make_dir_all(OUT)?
     compile()?
+    draw_icons()?
     for file in ["abi.js", "editor.js", "host.js", "render.js", "trap.js", "window.js"] {
         copy("$host/$file", file)?
     }
     copy("$ui/linux/shaders.wgsl.inc", "ui.wgsl")?
-    for file in ["index.html", "glue.js", "blood-licence.txt"] {
+    for file in ["index.html", "glue.js", "manifest.webmanifest", "blood-licence.txt"] {
         copy("web/$file", file)?
     }
 }

@@ -50,9 +50,17 @@ fn grid(text: str, at: u64) -> f32 {
     (code - '0').to_f32()
 }
 
-/// Paints the decimal digits of `text` from the top left corner of the canvas.
-pub fn paint_digits(mut c: ui.canvas.Ctx, text: str, l: Lettering, ink: ui.Color) {
-    let style = ui.canvas.StrokeStyle { width: l.stroke, ink, caps: ui.CAP_ROUND }
+@derive(Copy)
+pub struct Segment {
+    pub x1: f32
+    pub y1: f32
+    pub x2: f32
+    pub y2: f32
+}
+
+/// The strokes of the decimal number `text`, measured from the top left corner.
+pub fn segments(text: str, l: Lettering) -> Vec<Segment> {
+    let out: Vec<Segment> = []
     let half = l.stroke * 0.5
     for d in 0..text.len() {
         let code: u8 = text.byte(d)
@@ -64,8 +72,17 @@ pub fn paint_digits(mut c: ui.canvas.Ctx, text: str, l: Lettering, ink: ui.Color
             if lead == ' ' { continue(i + 1, false, x, y) }
             let nx = left + grid(shape, i) * l.ux
             let ny = half + grid(shape, i + 1) * l.uy
-            if joined { c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(nx, ny), style) }
+            if joined { out.push(Segment { x1: x, y1: y, x2: nx, y2: ny }) }
             continue(i + 2, true, nx, ny)
         }
+    }
+    out
+}
+
+/// Paints the decimal digits of `text` from the top left corner of the canvas.
+pub fn paint_digits(mut c: ui.canvas.Ctx, text: str, l: Lettering, ink: ui.Color) {
+    let style = ui.canvas.StrokeStyle { width: l.stroke, ink, caps: ui.CAP_ROUND }
+    for s in segments(text, l) {
+        c.line(ui.canvas.Pt.new(s.x1, s.y1), ui.canvas.Pt.new(s.x2, s.y2), style)
     }
 }
