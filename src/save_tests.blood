@@ -1,0 +1,72 @@
+namespace blood2048
+
+priv fn played() -> Session {
+    let s = Session.blank()
+    s.start(11)
+    for turn in 0..40u64 {
+        let _ = s.apply(.Move(match turn % 4 {
+            0 => .Left
+            1 => .Up
+            2 => .Right
+            _ => .Down
+        }))
+    }
+    s
+}
+
+priv fn zeros(cells: str) -> str { "1;0;0,0,0,$cells;" }
+
+test "a game survives saving and loading" {
+    let s = played()
+    let text = encode(s)
+    let loaded = decode(text)
+    assert loaded.is_some()
+    let l = loaded.unwrap_or(Session.blank())
+    assert encode(l) == text
+    assert l.started
+    assert l.previous.is_some()
+    // Undo must not reuse the ids of the tiles on the board.
+    let previous = l.previous.unwrap_or(l.game)
+    assert previous.cells[0].id == 0 || previous.cells[0].id >= l.game.next_id - 16
+}
+
+test "flags, a missing undo step and the best score are restored" {
+    let l = decode("1;0;70,3,9,11,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0;").unwrap_or(Session.blank())
+    assert l.game.won
+    assert l.game.keep_going
+    assert l.game.cells[0].value == 2048
+    assert l.previous.is_none()
+    assert l.best == 70
+}
+
+test "corrupt saves are rejected" {
+    let good = "1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+    assert decode(zeros(good)).is_some()
+    assert decode("").is_none()
+    assert decode("garbage").is_none()
+    assert decode("2;0;0,0,0,$good;").is_none()
+    assert decode("1;x;0,0,0,$good;").is_none()
+    assert decode("1;0;x,0,0,$good;").is_none()
+    assert decode("1;0;0,x,0,$good;").is_none()
+    assert decode("1;0;0,4,0,$good;").is_none()
+    assert decode("1;0;0,0,x,$good;").is_none()
+    assert decode("1;0;0,0,0,1;").is_none()
+    assert decode(zeros("x,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0")).is_none()
+    assert decode(zeros("31,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0")).is_none()
+    assert decode(zeros("0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0")).is_none()
+    assert decode("1;0;0,0,0,$good;broken").is_none()
+    assert decode("1;0;99999999999999999999,0,0,$good;").is_none()
+    let long = "1;0;0,0,0,$good;"
+    for _ in 0..1100u64 { long.push("0") }
+    assert decode(long).is_none()
+}
+
+test "property: any damaged save is either rejected or well formed" {
+    let text = encode(played())
+    for seed in 0..500u64 {
+        let cut = mix(seed) % text.len()
+        let damaged: str = "${text[0..cut]}${mix(seed + 1) % 100}"
+        let s = decode(damaged).unwrap_or(played())
+        assert count_empty(s.game) < CELLS
+    }
+}

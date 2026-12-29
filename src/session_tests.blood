@@ -1,0 +1,112 @@
+namespace blood2048
+
+priv fn started(values: [u32; 4]) -> Session {
+    let s = Session.blank()
+    s.start(5)
+    s.game.cells = empty_cells()
+    s.game.next_id = 1
+    for i in 0..SIDE {
+        if values[i] == 0 { continue }
+        s.game.cells[i] = Tile { id: s.game.next_id, value: values[i] }
+        s.game.next_id += 1
+    }
+    s
+}
+
+priv fn same_board(a: Game, b: Game) -> bool {
+    for i in 0..CELLS {
+        if a.cells[i] != b.cells[i] { return false }
+    }
+    a.score == b.score && a.won == b.won && a.keep_going == b.keep_going
+}
+
+test "start deals once and depends on the time" {
+    let a = Session.blank()
+    let b = Session.blank()
+    a.start(1)
+    b.start(2)
+    assert a.started
+    assert a.game.rng != b.game.rng
+    let before = a.game
+    a.start(3)
+    assert same_board(a.game, before)
+}
+
+test "stirring does not touch the saved game" {
+    let s = started([2, 0, 0, 0])
+    let rng = s.game.rng
+    s.stir(99)
+    assert s.game.rng == rng
+}
+
+test "a move records what to animate and settles" {
+    let s = started([2, 2, 0, 0])
+    assert s.apply(.Move(.Left))
+    assert s.settling
+    assert s.ghost_count == 2
+    assert s.best == 4
+    assert s.settled_id == 2
+    // A stale timer is ignored.
+    assert !s.apply(.Settle(s.turn - 1))
+    assert s.settling
+    assert !s.apply(.Settle(s.turn))
+    assert !s.settling
+    assert s.ghost_count == 0
+}
+
+test "a useless move changes nothing" {
+    let s = started([2, 4, 0, 0])
+    let before = s.game
+    assert !s.apply(.Move(.Left))
+    assert same_board(s.game, before)
+    assert s.game.rng == before.rng
+    assert s.previous.is_none()
+}
+
+test "property: undo restores the state, once" {
+    for seed in 0..200u64 {
+        let s = Session.blank()
+        s.start(seed)
+        for turn in 0..seed % 30 {
+            let _ = s.apply(.Move(match mix(seed + turn) % 4 {
+                0 => .Up
+                1 => .Down
+                2 => .Left
+                _ => .Right
+            }))
+        }
+        let before = s.game
+        let moved = s.apply(.Move(.Left)) || s.apply(.Move(.Up)) || s.apply(.Move(.Right))
+        if !moved { continue }
+        let next_id = s.game.next_id
+        let best = s.best
+        assert !s.apply(.Undo)
+        assert same_board(s.game, before)
+        assert s.game.next_id == next_id
+        assert s.best == best
+        assert s.previous.is_none()
+        assert !s.apply(.Undo)
+        assert same_board(s.game, before)
+    }
+}
+
+test "a won game waits for keep going" {
+    let s = started([1024, 1024, 0, 0])
+    assert s.apply(.Move(.Left))
+    assert !s.apply(.Move(.Right))
+    assert !s.apply(.KeepGoing)
+    assert s.apply(.Move(.Right))
+}
+
+test "new game keeps the best score and fresh ids" {
+    let s = started([2, 2, 0, 0])
+    let _ = s.apply(.Move(.Left))
+    let next_id = s.game.next_id
+    assert !s.apply(.NewGame)
+    assert s.best == 4
+    assert s.game.score == 0
+    assert s.previous.is_none()
+    assert !s.settling
+    assert count_empty(s.game) == 14
+    assert s.game.next_id == next_id + 2
+}

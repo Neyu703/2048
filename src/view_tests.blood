@@ -1,0 +1,161 @@
+namespace blood2048
+
+priv fn luminance(rgb: u32) -> f32 {
+    let c = paint(rgb)
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+priv fn contrast(a: u32, b: u32) -> f32 {
+    let la = luminance(a)
+    let lb = luminance(b)
+    (std.num.max<f32>(la, lb) + 0.05) / (std.num.min<f32>(la, lb) + 0.05)
+}
+
+test "every tile value and label has readable contrast" {
+    let value: u32 = 2
+    for _ in 0..30u64 {
+        let c = tile_colours(value)
+        assert contrast(c.fill, c.ink) >= 4.5
+        value = value * 2
+    }
+    assert contrast(STAGE, TEXT) >= 4.5
+    assert contrast(PANEL, TEXT_MUTED) >= 4.5
+    assert contrast(ACCENT, LIGHT_INK) >= 4.5
+    assert contrast(ACCENT_HOVER, LIGHT_INK) >= 4.5
+    assert contrast(ACCENT_PRESSED, LIGHT_INK) >= 4.5
+}
+
+test "the board always fits the viewport" {
+    let widths: [f32; 5] = [320.0, 390.0, 844.0, 1440.0, 3440.0]
+    let heights: [f32; 5] = [568.0, 844.0, 390.0, 900.0, 1440.0]
+    for i in 0..5u64 {
+        let l = layout(widths[i], heights[i])
+        assert l.board <= widths[i] && l.board <= heights[i]
+        assert l.board <= 560.0
+        assert l.tile > 0.0
+        assert l.column_gap >= SPACE
+    }
+    assert layout(844.0, 390.0).landscape
+    assert !layout(390.0, 844.0).landscape
+    assert layout(390.0, 844.0).hint
+    assert !layout(320.0, 480.0).hint
+}
+
+test "swipes follow the dominant axis and ignore taps" {
+    assert swipe(3.0, -5.0).is_none()
+    assert swipe(60.0, 10.0).unwrap_or(.Up) == .Right
+    assert swipe(-60.0, 10.0).unwrap_or(.Up) == .Left
+    assert swipe(10.0, 60.0).unwrap_or(.Up) == .Down
+    assert swipe(10.0, -60.0).unwrap_or(.Down) == .Up
+}
+
+test "lettering stays inside its box" {
+    for digits in 1..=10u64 {
+        let l = fit_lettering(digits, 48.0, 24.0)
+        assert lettering_width(digits, l) <= 48.0 + l.stroke + 0.01
+        assert lettering_height(l) <= 24.0 + l.stroke + 0.01
+    }
+    assert lettering_width(0, fit_lettering(1, 48.0, 24.0)) == 0.0
+}
+
+/// The same parts the wasm exports keep behind a handle.
+priv struct App {
+    model: Session
+    surface: ui.web.Surface<Msg>
+    saved: str
+}
+
+/// A surface showing the saved game `saved`, drawn once.
+priv fn open_with(width: f32, height: f32, saved: str) -> App {
+    let app = App { model: Session.blank(), surface: ui.web.Surface.open<Msg>(width, height, false), saved: "" }
+    assert restore(mut app.model, std.bytes.of_str(saved))
+    frame(mut app, 1, 0, 0, 0)
+    app
+}
+
+priv fn frame(mut app: App, at_ms: u64, kind: u32, a: i32, b: i32) {
+    let header = advance(mut app.model, mut app.surface, at_ms * 1_000_000, kind, 0, a, b)
+    assert !header.quit
+}
+
+priv fn press(mut app: App, at_ms: u64, key: u32) {
+    frame(mut app, at_ms, ui.engine.EV_KEY, key.to_i32(), 0)
+}
+
+priv const TWO_TWOS: str = "1;0;0,0,3,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0;"
+
+test "keys move, undo and restart through the whole app" {
+    let app = open_with(390.0, 844.0, TWO_TWOS)
+    press(mut app, 10, 'a')
+    frame(mut app, 400, 0, 0, 0)
+    assert app.model.game.score == 4
+    assert !app.model.settling
+    press(mut app, 500, 'u')
+    assert app.model.game.score == 0
+    press(mut app, 600, 'D')
+    frame(mut app, 900, 0, 0, 0)
+    assert app.model.game.score == 4
+    press(mut app, 1000, 'r')
+    assert app.model.game.score == 0
+}
+
+test "a drag across the screen is a move, a tap is not" {
+    let app = open_with(844.0, 390.0, TWO_TWOS)
+    frame(mut app, 10, ui.engine.EV_DOWN, 4800, 3200)
+    frame(mut app, 20, ui.engine.EV_UP, 4800, 3200)
+    assert app.model.turn == 0
+    frame(mut app, 30, ui.engine.EV_DOWN, 4800, 3200)
+    frame(mut app, 40, ui.engine.EV_MOVE, 1600, 3200)
+    frame(mut app, 50, ui.engine.EV_UP, 1600, 3200)
+    assert app.model.turn == 1
+}
+
+test "the win and game over screens draw at every size" {
+    let won = "1;0;0,1,3,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0;"
+    let over = "1;0;0,0,3,1,2,1,2,2,1,2,1,1,2,1,2,2,1,2,1;"
+    let widths: [f32; 3] = [320.0, 844.0, 1440.0]
+    let heights: [f32; 3] = [480.0, 390.0, 900.0]
+    for i in 0..3u64 {
+        let a = open_with(widths[i], heights[i], won)
+        assert status(a.model.game) == .Won
+        press(mut a, 10, 'a')
+        assert a.model.turn == 0
+        let b = open_with(widths[i], heights[i], over)
+        assert status(b.model.game) == .Over
+        press(mut b, 10, 'a')
+        assert b.model.turn == 0
+    }
+}
+
+test "saving writes only changes that fit" {
+    let model = Session.blank()
+    let saved = ""
+    let out = [0u8; 1024]
+    assert snapshot(model, mut saved, mut out) == 0
+    model.start(1)
+    let tiny = [0u8; 4]
+    assert snapshot(model, mut saved, mut tiny) == 0
+    assert snapshot(model, mut saved, mut out) > 0
+    assert snapshot(model, mut saved, mut out) == 0
+}
+
+test "bad saves leave the game alone" {
+    let model = Session.blank()
+    let junk: [u8; 3] = [255, 254, 253]
+    assert !restore(mut model, junk)
+    assert !restore(mut model, std.bytes.of_str("nope"))
+    assert !model.started
+}
+
+test "the wasm exports wrap the same functions and reject unknown handles" {
+    let h = open_surface(390.0, 844.0, true)
+    assert load_game(h, std.bytes.of_str(TWO_TWOS))
+    let header = [0u32; 32]
+    assert step_surface(h, 1_000_000, 0, 0, 0, 0, mut header) != 0
+    let out = [0u8; 1024]
+    assert save_game(h, mut out) > 0
+    assert close_surface(h)
+    assert !load_game(h, std.bytes.of_str(TWO_TWOS))
+    assert save_game(h, mut out) == 0
+    assert step_surface(h, 2_000_000, 0, 0, 0, 0, mut header) == 0
+}
