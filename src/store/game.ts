@@ -1,0 +1,143 @@
+/** The whole state of the app. Boards are plain typed arrays that are replaced, never changed. */
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import {
+  MAX_SEED,
+  MAX_SIDE,
+  MIN_SIDE,
+  statusOf,
+  type Direction,
+  type Game,
+  type Ghost,
+} from '../engine/game.ts'
+import { NO_FIGURES, type Figures } from '../engine/meter.ts'
+import * as rules from '../engine/session.ts'
+import type { Session } from '../engine/session.ts'
+
+/** The open dialog; `seed` has up to nine digits and is empty for a random one. */
+export type Setup = Readonly<{ side: number; seed: string }>
+
+export type Speed = Readonly<{
+  /** Random moves per second the rules manage on this device. */
+  engine: number
+  /** Milliseconds the solver needs for one move, once it has played. */
+  solver: number | undefined
+  figures: Figures
+}>
+
+export type GameState = Readonly<{
+  session: Session
+  /** What the last move merged, for the animation. */
+  ghosts: readonly Ghost[]
+  /** Tiles from this id on have just appeared. */
+  newFrom: number
+  /** The solver is playing. */
+  auto: boolean
+  setup: Setup | undefined
+  /** Present while the performance figures are shown. */
+  speed: Speed | undefined
+}>
+
+export const initialState = (session: Session): GameState => ({
+  session,
+  ghosts: [],
+  newFrom: session.game.nextId,
+  auto: false,
+  setup: undefined,
+  speed: undefined,
+})
+
+/** Shows `session` without motion and with every dialog closed. */
+const show = (state: GameState, session: Session): GameState => ({
+  ...state,
+  ...{ session, ghosts: [], newFrom: session.game.nextId, auto: false, setup: undefined },
+})
+
+const withSetup = (state: GameState, change: Partial<Setup>): GameState =>
+  state.setup ? { ...state, setup: { ...state.setup, ...change } } : state
+
+const start = (state: GameState, side: number, seed?: number): GameState => ({
+  ...show(state, rules.restart(state.session, side, seed)),
+  // Every tile of a new game may grow in.
+  newFrom: 0,
+})
+
+const slice = createSlice({
+  name: 'game',
+  // The real state comes from storage, see `store.ts`.
+  initialState: initialState(rules.newSession(1)),
+  reducers: {
+    moved: (state: GameState, { payload }: PayloadAction<Direction>): GameState => {
+      if (state.setup) return state
+      // Whatever the player does takes over from the solver.
+      const still = state.auto ? { ...state, auto: false } : state
+      const newFrom = state.session.game.nextId
+      const played = rules.play(state.session, payload)
+      return played ? { ...still, ...played, newFrom } : still
+    },
+    undone: (state: GameState): GameState => {
+      const session = state.setup ? undefined : rules.undo(state.session)
+      return session ? show(state, session) : { ...state, auto: false }
+    },
+    restarted: (state: GameState): GameState => start(state, state.session.game.side),
+    keptGoing: (state: GameState): GameState =>
+      show(state, {
+        ...state.session,
+        game: { ...state.session.game, keepGoing: true },
+      }),
+    autoToggled: (state: GameState): GameState => {
+      if (state.auto) return { ...state, auto: false }
+      if (state.setup || statusOf(state.session.game) === 'over') return state
+      return { ...show(state, rules.assist(state.session)), auto: true }
+    },
+    /** The solver's next position, or nothing once the game has ended. */
+    autoPlayed: (
+      state: GameState,
+      { payload }: PayloadAction<{ game: Game | undefined; solver: number }>,
+    ): GameState => {
+      const speed = state.speed && { ...state.speed, solver: payload.solver }
+      if (!payload.game) return { ...state, speed, auto: false }
+      const session = { ...state.session, game: payload.game }
+      return { ...state, speed, session, ghosts: [], newFrom: payload.game.nextId }
+    },
+    setupToggled: (state: GameState): GameState => ({
+      ...state,
+      auto: false,
+      setup: state.setup ? undefined : { side: state.session.game.side, seed: '' },
+    }),
+    /** Closes the dialog or stops the solver. */
+    cancelled: (state: GameState): GameState => ({ ...state, auto: false, setup: undefined }),
+    sideChosen: (state: GameState, { payload }: PayloadAction<number>): GameState =>
+      withSetup(state, { side: Math.min(MAX_SIDE, Math.max(MIN_SIDE, payload)) }),
+    /** Keeps the digits of whatever was typed or pasted. */
+    seedTyped: (state: GameState, { payload }: PayloadAction<string>): GameState =>
+      withSetup(state, { seed: payload.replace(/\D/g, '').slice(0, String(MAX_SEED).length) }),
+    started: (state: GameState): GameState =>
+      state.setup ? start(state, state.setup.side, Number(state.setup.seed) || undefined) : state,
+    /** Shows the figures with the measured speed of the rules, or hides them. */
+    speedToggled: (state: GameState, { payload }: PayloadAction<number>): GameState => ({
+      ...state,
+      speed: state.speed ? undefined : { engine: payload, solver: undefined, figures: NO_FIGURES },
+    }),
+    figuresRead: (state: GameState, { payload }: PayloadAction<Figures>): GameState => ({
+      ...state,
+      speed: state.speed && { ...state.speed, figures: payload },
+    }),
+  },
+})
+
+export const {
+  moved,
+  undone,
+  restarted,
+  keptGoing,
+  autoToggled,
+  autoPlayed,
+  setupToggled,
+  cancelled,
+  sideChosen,
+  seedTyped,
+  started,
+  speedToggled,
+  figuresRead,
+} = slice.actions
+export const gameReducer = slice.reducer

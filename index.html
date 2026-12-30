@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>2048 in React</title>
+    <meta name="description" content="The 2048 sliding puzzle, written in React. Works offline." />
+    <meta property="og:title" content="2048 in React" />
+    <meta
+      property="og:description"
+      content="Slide, merge, reach 2048. Written in React and TypeScript."
+    />
+    <meta property="og:image" content="https://neyu703.github.io/react-2048/icon-512.png" />
+    <meta name="theme-color" content="#0e1317" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="2048 React" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link
+      rel="apple-touch-startup-image"
+      href="./splash-1284x2778.png"
+      media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <style>
+      html {
+        background: #0e1317;
+        color: #e9f1f6;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <p id="loading" class="notice">Loading…</p>
+    <noscript><p class="notice">This game needs JavaScript.</p></noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
