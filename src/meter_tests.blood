@@ -18,9 +18,9 @@ test "nothing is shown before there is enough data" {
     assert m.read() == Readout {}
     let _ = animate(mut m, 0, 9, 16)
     assert m.read() == Readout {}
-    let (first, second) = readout_lines(m.read(), 0)
-    assert first == "FPS   – · avg   –"
-    assert second == "1% low   – · worst   – ms"
+    let shown = figures(m.read())
+    let labels: [str; 6] = ["FPS", "Average", "1% low", "Worst", "Draw", "Moves/s"]
+    for i in 0..6u64 { assert shown[i].label == labels[i] && shown[i].value == "–" }
 }
 
 test "pauses between animations are not frames" {
@@ -87,16 +87,40 @@ test "the text changes at most four times a second" {
     assert !m.refresh((later + 1000) * 1_000_000, mut shown)
 }
 
-test "digits keep their width" {
-    let (a, _) = readout_lines(Readout { fps: 7, average: 60, low: 1, worst_ms: 120 }, 0)
-    let (b, _) = readout_lines(Readout { fps: 120, average: 9, low: 1, worst_ms: 1 }, 0)
-    assert a == "FPS   7 · avg  60"
-    assert b == "FPS 120 · avg   9"
+test "figures are rounded and carry their unit" {
+    let r = Readout { fps: 60, average: 59, low: 30, worst_ms: 33, draw_us: 1949, solver_us: 1204, engine: 5 }
+    let shown = figures(r)
+    let values: [str; 6] = ["60", "59", "30", "33 ms", "1.9 ms", "1.20 ms"]
+    for i in 0..6u64 { assert shown[i].value == values[i] }
+    assert shown[5].label == "Solver"
+    assert milliseconds(40, 2) == "0.04 ms"
+    assert milliseconds(52_836, 2) == "52.84 ms"
+    assert compact(950) == "950"
+    assert compact(12_400) == "12k"
+    assert compact(4_860_000) == "4.9M"
+    assert hex(0x0a3f00c1) == "0a3f00c1"
 }
 
-test "the build id is shown with leading zeros" {
-    let (a, _) = readout_lines(Readout { fps: 60, average: 60 }, 0x0a3f00c1)
-    assert a == "FPS  60 · avg  60 · 0a3f00c1"
+test "drawing times belong to frames, the solver's to its moves" {
+    let m = Meter.new()
+    // Nothing waits for this time.
+    m.drawn(9000)
+    m.follow(0)
+    for i in 1..=20u64 {
+        m.frame(i * 16_000_000)
+        m.drawn(if i % 2 == 0 { 1000 } else { 3000 })
+        m.drawn(50_000)
+        m.follow(i * 16_000_000)
+    }
+    m.thought(1000)
+    m.thought(2000)
+    m.engine = 7
+    let r = m.read()
+    assert r.draw_us == 2000 && r.solver_us == 1500 && r.engine == 7
+    m.reset()
+    assert m.read().solver_us == 1500
+    m.forget_thoughts()
+    assert m.read().solver_us == 0
 }
 
 test "a reset starts from an empty window" {

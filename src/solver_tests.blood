@@ -1,0 +1,51 @@
+namespace blood2048
+
+/// The same runs in the Rust and the React version end with the same numbers.
+test "every implementation plays the same moves" {
+    let runs: [[u64; 5]; 7] = [
+        [3, 1, 300, 149, 16176821250273097948]
+        [4, 42, 300, 300, 2921082491767896242]
+        [4, 7, 100, 100, 0]
+        [5, 42, 300, 300, 13215119800768473746]
+        [8, 42, 300, 300, 1919427911068771540]
+        [10, 42, 300, 300, 8603156264507617554]
+        [20, 42, 300, 300, 16824146558596232787]
+    ]
+    for i in 0..7u64 {
+        let game = blood2048.playout.solve(runs[i][0], runs[i][1], runs[i][2])
+        assert game.moves == runs[i][3]
+        assert runs[i][4] == 0 || blood2048.playout.fingerprint(game) == runs[i][4]
+    }
+}
+
+test "random games match the other implementations" {
+    assert blood2048.playout.random_games(2048, 20000) == 17481647875089499570
+}
+
+test "a tile too large to be packed still gets a move" {
+    let g = Game { cells: Vec.filled<Tile>(16, Tile {}) }
+    g.cells[5] = Tile { id: 1, value: 1u32 << 16 }
+    let solver = Solver.new()
+    assert solver.best(g).is_some()
+    assert solver.left.is_empty()
+}
+
+test "packed rows slide like the board" {
+    assert slide_row(0x2110) == 0x0022
+    assert slide_row(0x1111) == 0x0022
+    assert slide_row(0x00ff) == 0x00ff
+    assert transpose(0xfedcba9876543210) == 0xfb73ea62d951c840
+    assert count_holes(0x0100_0000_0000_0021) == 13
+}
+
+test "the table grows and forgets" {
+    let seen = Seen { slots: Vec.filled<Slot>(4, Slot {}) }
+    seen.clear()
+    for board in 1..=100u64 { seen.put(board, 3, board.to_f64()) }
+    seen.put(7, 4, 0.5)
+    assert seen.used == 100 && seen.slots.len() == 256
+    for board in 8..=100u64 { assert seen.slots[seen.find(board)].value == board.to_f64() }
+    assert seen.slots[seen.find(7)].value == 0.5
+    seen.clear()
+    assert seen.slots[seen.find(8)].stamp < seen.round
+}

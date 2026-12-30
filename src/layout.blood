@@ -1,61 +1,194 @@
 /// Where everything goes for a viewport, so the page never scrolls.
 namespace blood2048
 
-pub const BUTTON_HEIGHT: f32 = 56.0
-/// The two lines below the buttons: the first-move hint or the frame rate.
-pub const NOTE_HEIGHT: f32 = 36.0
+const SPACE: f32 = 12.0
+const PAIR_GAP: f32 = 8.0
+const BUTTON_HEIGHT: f32 = 56.0
+const HEADER_HEIGHT: f32 = 56.0
 /// Title and score rows stacked, for tall phones.
-pub const TALL_HEADER_HEIGHT: f32 = 148.0
-/// Room kept below the content, so the diagnostics button never covers the buttons.
-const FOOT: f32 = 56.0
-/// Height of the title and score row in portrait.
-pub const HEADER_HEIGHT: f32 = 56.0
-pub const SPACE: f32 = 12.0
-pub const SIDEBAR_WIDTH: f32 = 208.0
+const TALL_HEADER_HEIGHT: f32 = 148.0
+/// Below the buttons: the first-move hint or the performance figures.
+const NOTE_HEIGHT: f32 = 36.0
+const SIDEBAR_WIDTH: f32 = 208.0
+const SIDEBAR_TITLE: f32 = 48.0
+const SIDEBAR_GAP: f32 = 16.0
+const MIN_BOARD: f32 = 260.0
 const MAX_BOARD: f32 = 560.0
+/// Smallest tile with a number on it.
+const READABLE: f32 = 18.0
+/// Smallest comfortable target for a finger.
+pub const TOUCH: f32 = 44.0
 /// Travel before a gesture counts as a swipe.
 const SWIPE_DISTANCE: f32 = 20.0
 
 @derive(Copy)
-pub struct Layout {
-    pub landscape: bool
-    pub board: f32
-    pub gap: f32
-    pub tile: f32
-    /// Space between the sidebar and the board in landscape.
-    pub column_gap: f32
-    /// Space above the header in portrait; more than below, so the buttons sit near the thumb.
-    pub top: f32
-    pub title: f32
-    /// The title gets its own row above the scores.
-    pub tall: bool
+pub struct Rect {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
 }
 
-pub fn layout(width: f32, height: f32) -> Layout {
-    let landscape = width > height && width >= 440.0
-    // Header, buttons and note with the gaps around them; the board gets the rest.
-    let stacked = HEADER_HEIGHT + BUTTON_HEIGHT + NOTE_HEIGHT + 5.0 * SPACE
-    let room = if landscape {
-        std.num.min<f32>(height - 2.0 * SPACE, width - SIDEBAR_WIDTH - 3.0 * SPACE)
-    } else {
-        std.num.min<f32>(width - 2.0 * SPACE, height - stacked)
-    }
-    let board = std.num.clamp<f32>(room, 120.0, MAX_BOARD)
-    let gap = board * 0.025
-    let compact = stacked - 2.0 * SPACE + board
-    let tall = !landscape && height - compact - (TALL_HEADER_HEIGHT - HEADER_HEIGHT) >= FOOT + SPACE
-    let free = height - compact - (if tall { TALL_HEADER_HEIGHT - HEADER_HEIGHT } else { 0.0 })
-    Layout {
-        top: std.num.max<f32>(SPACE, std.num.min<f32>(free * 0.55, free - FOOT))
-        title: if tall { 68.0 } else if board >= 390.0 { 54.0 } else if board >= 340.0 { 44.0 } else { 36.0 }
-        tall
-        landscape
-        board
-        gap
-        tile: (board - 5.0 * gap) / 4.0
-        column_gap: std.num.clamp<f32>(width - SIDEBAR_WIDTH - board - 2.0 * SPACE, SPACE, 3.0 * SPACE)
+pub fn Rect.middle_x(r: Rect) -> f32 { r.x + r.w / 2.0 }
+pub fn Rect.middle_y(r: Rect) -> f32 { r.y + r.h / 2.0 }
+
+/// The left half with `gap` between it and the right one.
+fn Rect.left(r: Rect, gap: f32) -> Rect { Rect { w: (r.w - gap) / 2.0, ..r } }
+fn Rect.right(r: Rect, gap: f32) -> Rect {
+    let w = (r.w - gap) / 2.0
+    Rect { x: r.x + w + gap, w, ..r }
+}
+
+/// The dialog for a new game, which covers the board.
+@derive(Copy)
+pub struct Dialog {
+    pub size: Rect
+    pub smaller: Rect
+    pub slider: Rect
+    pub larger: Rect
+    pub seed_label: Rect
+    pub seed: Rect
+    pub same_seed: Rect
+    pub start: Rect
+    pub cancel: Rect
+    pub build: Rect
+}
+
+fn dialog(board: Rect) -> Dialog {
+    let width = std.num.min<f32>(board.w - 2.0 * SPACE, 364.0)
+    let x = board.middle_x() - width / 2.0
+    let y = board.middle_y()
+    let slider = Rect { x, y: y - 84.0, w: width, h: TOUCH }
+    let seeds = Rect { x, y: y - 8.0, w: width, h: 48.0 }
+    let choices = Rect { x, y: y + 56.0, w: width, h: 52.0 }
+    let seed = seeds.left(PAIR_GAP)
+    Dialog {
+        size: Rect { x, y: y - 124.0, w: width, h: 36.0 }
+        smaller: Rect { w: TOUCH, ..slider }
+        slider: Rect { x: x + TOUCH + SPACE, w: width - 2.0 * (TOUCH + SPACE), ..slider }
+        larger: Rect { x: x + width - TOUCH, w: TOUCH, ..slider }
+        seed_label: Rect { y: y - 30.0, h: 20.0, ..seed }
+        seed
+        same_seed: seeds.right(PAIR_GAP)
+        start: choices.left(PAIR_GAP)
+        cancel: choices.right(PAIR_GAP)
+        build: Rect { x, y: y + 111.0, w: width, h: 16.0 }
     }
 }
+
+@derive(Copy)
+pub struct Layout {
+    pub title: Rect
+    pub score: Rect
+    pub best: Rect
+    pub board: Rect
+    /// The buttons beside or below the board: New, Undo, Auto and the size.
+    pub actions: [Rect; 4]
+    pub dialog: Dialog
+    /// The buttons on the win and game over screens.
+    pub choices: [Rect; 2]
+    /// Always reserved, so nothing jumps when the figures appear.
+    pub note: Rect
+    /// Figures side by side in `note`.
+    pub columns: u64
+    pub landscape: bool
+    pub gap: f32
+    pub tile: f32
+}
+
+/// For a page of `width` by `height` and a board with `count` cells per side.
+pub fn layout(width: f32, height: f32, count: u64) -> Layout {
+    if width > height && width >= 440.0 {
+        landscape(width, height, count)
+    } else {
+        portrait(width, height, count)
+    }
+}
+
+fn landscape(width: f32, height: f32, count: u64) -> Layout {
+    let room = std.num.min<f32>(height - 2.0 * SPACE, width - SIDEBAR_WIDTH - 3.0 * SPACE)
+    let side = std.num.clamp<f32>(room, MIN_BOARD, MAX_BOARD)
+    let column_gap = std.num.clamp<f32>(width - SIDEBAR_WIDTH - side - 2.0 * SPACE, SPACE, 3.0 * SPACE)
+    let x = (width - SIDEBAR_WIDTH - column_gap - side) / 2.0
+    // A phone on its side has just enough height for smaller buttons.
+    let low = height < 392.0
+    let gap: f32 = if low { PAIR_GAP } else { SIDEBAR_GAP }
+    let button: f32 = if low { TOUCH } else { BUTTON_HEIGHT }
+    let buttons = 2.0 * button + PAIR_GAP
+    let sidebar = SIDEBAR_TITLE + HEADER_HEIGHT + buttons + 2.0 * NOTE_HEIGHT + 3.0 * gap
+    let y = (height - sidebar) / 2.0
+    let scores = y + SIDEBAR_TITLE + gap
+    let actions = scores + HEADER_HEIGHT + gap
+    let upper = Rect { x, y: actions, w: SIDEBAR_WIDTH, h: button }
+    let lower = Rect { y: actions + button + PAIR_GAP, ..upper }
+    let l = build(Rect { x: x + SIDEBAR_WIDTH + column_gap, y: (height - side) / 2.0, w: side, h: side }, count)
+    l.landscape = true
+    l.columns = 3
+    l.title = Rect { x, y, w: SIDEBAR_WIDTH, h: SIDEBAR_TITLE }
+    l.place_scores(Rect { x, y: scores, w: SIDEBAR_WIDTH, h: HEADER_HEIGHT })
+    l.actions = [upper.left(PAIR_GAP), upper.right(PAIR_GAP), lower.left(PAIR_GAP), lower.right(PAIR_GAP)]
+    l.note = Rect { x, y: actions + buttons + gap, w: SIDEBAR_WIDTH, h: 2.0 * NOTE_HEIGHT }
+    l
+}
+
+fn portrait(width: f32, height: f32, count: u64) -> Layout {
+    let stacked = HEADER_HEIGHT + BUTTON_HEIGHT + NOTE_HEIGHT + 5.0 * SPACE
+    let side = std.num.clamp<f32>(std.num.min<f32>(width - 2.0 * SPACE, height - stacked), MIN_BOARD, MAX_BOARD)
+    let used = stacked - 2.0 * SPACE + side
+    let tall = height - used - (TALL_HEADER_HEIGHT - HEADER_HEIGHT) >= 2.0 * SPACE
+    let header: f32 = if tall { TALL_HEADER_HEIGHT } else { HEADER_HEIGHT }
+    // More space above than below, so the buttons sit near the thumb.
+    let y = std.num.max<f32>((height - used - header + HEADER_HEIGHT) * 0.55, SPACE)
+    let x = (width - side) / 2.0
+    let l = build(Rect { x, y: y + header + SPACE, w: side, h: side }, count)
+    if tall {
+        l.title = Rect { x, y, w: side, h: 68.0 }
+        l.place_scores(Rect { x, y: y + header - HEADER_HEIGHT, w: side, h: HEADER_HEIGHT })
+    } else {
+        let scores = std.num.min<f32>(std.num.clamp<f32>(side * 0.54, 152.0, 224.0), side)
+        l.title = Rect { x, y, w: side - scores - SPACE, h: HEADER_HEIGHT }
+        l.place_scores(Rect { x: x + side - scores, y, w: scores, h: HEADER_HEIGHT })
+    }
+    let row = Rect { x, y: l.board.y + side + SPACE, w: side, h: BUTTON_HEIGHT }
+    let first = row.left(PAIR_GAP)
+    let second = row.right(PAIR_GAP)
+    l.actions = [first.left(PAIR_GAP), first.right(PAIR_GAP), second.left(PAIR_GAP), second.right(PAIR_GAP)]
+    l.note = Rect { x, y: row.y + BUTTON_HEIGHT + SPACE, w: side, h: NOTE_HEIGHT }
+    l
+}
+
+/// What follows from the board alone.
+fn build(board: Rect, count: u64) -> Layout {
+    // Tiles are 8.75 times as wide as the gaps between them, whatever the size.
+    let gap = board.w / (count.to_f32() * 9.75 + 1.0)
+    let width = std.num.min<f32>(board.w - 2.0 * SPACE, 364.0)
+    let choices = Rect { x: board.middle_x() - width / 2.0, y: board.middle_y() + SPACE, w: width, h: BUTTON_HEIGHT }
+    Layout {
+        title: board
+        score: board
+        best: board
+        board
+        actions: [board; 4]
+        dialog: dialog(board)
+        choices: [choices.left(SPACE), choices.right(SPACE)]
+        note: board
+        columns: 6
+        landscape: false
+        gap
+        tile: gap * 8.75
+    }
+}
+
+fn Layout.place_scores(mut l: Layout, at: Rect) {
+    l.score = at.left(PAIR_GAP)
+    l.best = at.right(PAIR_GAP)
+}
+
+/// Whether numbers fit on the tiles; otherwise they are plain squares.
+pub fn Layout.readable(l: Layout) -> bool { l.tile >= READABLE }
+
+/// Distance of a column or row from the edge of the board; fractional while a tile slides.
+pub fn Layout.offset(l: Layout, index: f32) -> f32 { l.gap + index * (l.tile + l.gap) }
 
 /// Direction of a swipe, or `.None` for a tap or a short wobble.
 pub fn swipe(dx: f32, dy: f32) -> Option<Dir> {
@@ -67,4 +200,19 @@ pub fn swipe(dx: f32, dy: f32) -> Option<Dir> {
     } else {
         .Some(if dy < 0.0 { Dir.Up } else { Dir.Down })
     }
+}
+
+/// The slider moves in this many steps.
+pub const SLIDER_STEPS: f64 = 1000.0
+
+/// How far along the slider a size is, from 0 to 1. Equal steps multiply the size, because small
+/// boards differ more from each other than large ones.
+pub fn share_of(side: u64) -> f64 {
+    (side.to_f64() / MIN_SIDE.to_f64()).ln() / (MAX_SIDE.to_f64() / MIN_SIDE.to_f64()).ln()
+}
+
+/// The size at `share` of the slider.
+pub fn side_at(share: f64) -> u64 {
+    let side = MIN_SIDE.to_f64() * (share * (MAX_SIDE.to_f64() / MIN_SIDE.to_f64()).ln()).exp()
+    std.num.clamp<u64>((side + 0.5).to_u64(), MIN_SIDE, MAX_SIDE)
 }

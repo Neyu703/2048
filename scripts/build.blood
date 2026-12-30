@@ -57,7 +57,7 @@ fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys
     run("rm", ["-rf", OUT])?
     std.sys.Fs.make_dir_all(OUT)?
     std.sys.Fs.make_dir_all(".blood")?
-    run("blood", ["build", "blood2048", "--cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "-o", WASM])?
+    run("blood", ["build", "blood2048", "--cdylib", "--target", "wasm32-unknown-unknown", "--opt", "3", "-o", WASM])?
     // The icons come from the game's own code, so they are a second program in the package.
     run("blood", ["run", "blood2048.icon.main"])?
 
@@ -68,7 +68,7 @@ fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys
         scripts.push("$host/$file")
     }
     let sources: Vec<str> = []
-    for file in ["glue.js", "log.js", "update.js", "index.html"] {
+    for file in ["glue.js", "log.js", "update.js", "index.html", "sw.js", "manifest.webmanifest"] {
         sources.push("web/$file")
     }
     let all: Vec<str> = []
@@ -90,6 +90,15 @@ fn assemble() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys
     }
     let page = std.sys.Fs.read_text("web/index.html")?.replace("__BUILD__", id)
     std.sys.write_text("$OUT/index.html", page)?
+
+    // The service worker keeps exactly these files for playing offline.
+    let files = "['./', 'manifest.webmanifest', 'icon-180.png'"
+    for file in ["surface.wasm", "abi.js", "editor.js", "host.js", "render.js", "trap.js", "window.js", "glue.js", "update.js"] {
+        files.push(", '$id/$file'")
+    }
+    files.push("]")
+    let worker = std.sys.Fs.read_text("web/sw.js")?.replace("__BUILD__", id).replace("__FILES__", files)
+    std.sys.write_text("$OUT/sw.js", worker)?
 }
 
 pub fn main() -> u8 {

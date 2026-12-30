@@ -22,3 +22,24 @@ test "a point stroke is measured from its position" {
     let dot = blood2048.Segment { x1: 1.0, y1: 1.0, x2: 1.0, y2: 1.0 }
     assert distance(dot, 4.0, 5.0) == 5.0
 }
+
+test "the start screen shows the title in the middle of an empty page" {
+    let (lines, stroke) = wordmark(300.0, 600.0)
+    let data = scanlines(300, 600, lines, stroke, 0, 0xffffff)
+    assert data.len() == 600 * (1 + 300 * 3)
+    let first: u64 = 600
+    let last: u64 = 0
+    for y in 0..600u64 {
+        for x in 0..900u64 {
+            if data[y * 901 + 1 + x] == 255 {
+                if y < first { first = y }
+                last = y
+            }
+        }
+    }
+    assert first > 270 && last < 330
+    // Centred, up to one row of rounding.
+    assert first + last >= 598 && first + last <= 600
+    let file = splash(30, 60)
+    assert file[19] == 30 && file[23] == 60
+}

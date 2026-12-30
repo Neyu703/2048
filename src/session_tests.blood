@@ -3,9 +3,9 @@ namespace blood2048
 priv fn started(values: [u32; 4]) -> Session {
     let s = Session.blank()
     s.start(5)
-    s.game.cells = empty_cells()
+    s.game.cells = Vec.filled<Tile>(16, Tile {})
     s.game.next_id = 1
-    for i in 0..SIDE {
+    for i in 0..4u64 {
         if values[i] == 0 { continue }
         s.game.cells[i] = Tile { id: s.game.next_id, value: values[i] }
         s.game.next_id += 1
@@ -13,77 +13,76 @@ priv fn started(values: [u32; 4]) -> Session {
     s
 }
 
-priv fn same_board(a: Game, b: Game) -> bool {
-    for i in 0..CELLS {
-        if a.cells[i] != b.cells[i] { return false }
-    }
-    a.score == b.score && a.won == b.won && a.keep_going == b.keep_going
+priv fn send(mut s: Session, msg: Msg) { let _ = s.apply(msg) }
+
+/// A session with an open board of `side`, dealt from `seed`.
+priv fn dealt(side: u64, seed: u64) -> Session {
+    let s = started([2, 2, 0, 0])
+    send(mut s, .ToggleSetup)
+    s.choose_side(side)
+    s.choose_seed(seed)
+    send(mut s, .Start)
+    s
 }
 
-test "start deals once and depends on the time" {
+priv fn same_board(a: Game, b: Game) -> bool {
+    if a.cells.len() != b.cells.len() { return false }
+    for i in 0..a.cells.len() {
+        if a.cells[i] != b.cells[i] { return false }
+    }
+    a.score == b.score && a.won == b.won && a.keep_going == b.keep_going && a.rng == b.rng && a.moves == b.moves
+}
+
+test "start deals once and depends on chance" {
     let a = Session.blank()
     let b = Session.blank()
     a.start(1)
     b.start(2)
     assert a.started
-    assert a.game.rng != b.game.rng
-    let before = a.game
+    assert a.game.seed != b.game.seed
+    let before = a.game.clone()
     a.start(3)
     assert same_board(a.game, before)
-}
-
-test "stirring does not touch the saved game" {
-    let s = started([2, 0, 0, 0])
-    let rng = s.game.rng
-    s.stir(99)
-    assert s.game.rng == rng
 }
 
 test "a move records what to animate and settles" {
     let s = started([2, 2, 0, 0])
     assert s.apply(.Move(.Left))
     assert s.settling
-    assert s.ghost_count == 2
-    assert s.best == 4
+    assert s.ghosts.len() == 2
+    assert s.best() == 4
     assert s.settled_id == 2
     // A stale timer is ignored.
     assert !s.apply(.Settle(s.turn - 1))
     assert s.settling
     assert !s.apply(.Settle(s.turn))
     assert !s.settling
-    assert s.ghost_count == 0
+    assert s.ghosts.is_empty()
 }
 
 test "a useless move changes nothing" {
     let s = started([2, 4, 0, 0])
-    let before = s.game
+    let before = s.game.clone()
+    let revision = s.revision
     assert !s.apply(.Move(.Left))
     assert same_board(s.game, before)
-    assert s.game.rng == before.rng
-    assert s.previous.is_none()
+    assert s.previous.is_none() && s.revision == revision
 }
 
-test "property: undo restores the state, once" {
+test "property: undo restores the state with its chance, once" {
     for seed in 0..200u64 {
         let s = Session.blank()
         s.start(seed)
-        for turn in 0..seed % 30 {
-            let _ = s.apply(.Move(match mix(seed + turn) % 4 {
-                0 => .Up
-                1 => .Down
-                2 => .Left
-                _ => .Right
-            }))
-        }
-        let before = s.game
+        for turn in 0..seed % 30 { send(mut s, .Move(DIRS[mix(seed + turn) % 4])) }
+        let before = s.game.clone()
         let moved = s.apply(.Move(.Left)) || s.apply(.Move(.Up)) || s.apply(.Move(.Right))
         if !moved { continue }
         let next_id = s.game.next_id
-        let best = s.best
+        let best = s.best()
         assert !s.apply(.Undo)
         assert same_board(s.game, before)
         assert s.game.next_id == next_id
-        assert s.best == best
+        assert s.best() == best
         assert s.previous.is_none()
         assert !s.apply(.Undo)
         assert same_board(s.game, before)
@@ -100,34 +99,157 @@ test "a won game waits for keep going" {
 
 test "new game can be undone, even after tapping it twice" {
     let s = started([2, 2, 0, 0])
-    let _ = s.apply(.Move(.Left))
-    let before = s.game
-    let _ = s.apply(.NewGame)
-    let _ = s.apply(.NewGame)
-    let loaded = decode(encode(s)).unwrap_or(Session.blank())
-    assert !loaded.apply(.Undo)
+    send(mut s, .Move(.Left))
+    let before = s.game.clone()
+    send(mut s, .NewGame)
+    send(mut s, .NewGame)
+    assert s.best() == 4 && s.game.score == 0 && s.game.count_empty() == 14
+    let bytes = encode(s)
+    let loaded = decode(bytes.to_str() ?? "").unwrap_or(Session.blank())
+    send(mut loaded, .Undo)
     assert loaded.game.score == before.score
-    for i in 0..CELLS { assert loaded.game.cells[i].value == before.cells[i].value }
-    assert !s.apply(.Undo)
+    for i in 0..16u64 { assert loaded.game.cells[i].value == before.cells[i].value }
+    send(mut s, .Undo)
     assert same_board(s.game, before)
 }
 
 test "a new game on an untouched board has nothing to undo" {
     let s = Session.blank()
     s.start(3)
-    let _ = s.apply(.NewGame)
+    send(mut s, .NewGame)
     assert s.previous.is_none()
 }
 
-test "new game keeps the best score and fresh ids" {
+test "the dialog starts a game of any size from a seed" {
+    let s = dealt(5, 42)
+    assert s.game.side == 5 && s.game.seed == 42 && s.setup.is_none()
+    let again = dealt(5, 42)
+    assert s.game.rng == again.game.rng
+    send(mut s, .ToggleSetup)
+    let .Some(open) = s.setup else { return assert false }
+    assert open.side == 5 && open.seed == 0
+    send(mut s, .Smaller)
+    send(mut s, .Larger)
+    send(mut s, .Move(.Up))
+    send(mut s, .Move(.Left))
+    send(mut s, .Move(.Right))
+    send(mut s, .SameSeed)
+    let .Some(changed) = s.setup else { return assert false }
+    assert changed.side == 6 && changed.seed == 42
+    assert s.turn == again.turn
+    // Nothing else reaches the board meanwhile.
+    send(mut s, .Undo)
+    send(mut s, .ToggleAuto)
+    assert s.game.side == 5 && !s.auto
+    s.choose_side(0)
+    s.choose_seed(std.u64.MAX)
+    let .Some(limited) = s.setup else { return assert false }
+    assert limited.side == MIN_SIDE && limited.seed == MAX_SEED
+    send(mut s, .Cancel)
+    assert s.setup.is_none()
+    // Without a dialog its buttons do nothing.
+    let revision = s.revision
+    for msg in [Msg.Smaller, Msg.Larger, Msg.Start, Msg.SameSeed] { send(mut s, msg) }
+    s.choose_side(9)
+    assert s.revision == revision
+    send(mut s, .ToggleSetup)
+    send(mut s, .ToggleSetup)
+    assert s.setup.is_none()
+}
+
+test "a new game without a seed gets a random one, and undo brings the old size back" {
+    let s = dealt(8, 0)
+    assert s.game.side == 8 && s.game.seed > 0
+    let seed = s.game.seed
+    send(mut s, .Move(.Left))
+    send(mut s, .Move(.Up))
+    send(mut s, .NewGame)
+    assert s.game.side == 8 && s.game.seed != seed
+}
+
+test "best scores count per size and without the solver" {
     let s = started([2, 2, 0, 0])
-    let _ = s.apply(.Move(.Left))
-    let next_id = s.game.next_id
-    assert !s.apply(.NewGame)
-    assert s.best == 4
-    assert s.game.score == 0
-    assert s.previous.is_some()
-    assert !s.settling
-    assert count_empty(s.game) == 14
-    assert s.game.next_id == next_id + 2
+    send(mut s, .Move(.Left))
+    s.game.side = 3
+    s.game.score = 100
+    s.note_best()
+    s.game.score = 50
+    s.note_best()
+    assert s.best() == 100 && s.bests.len() == 2 && s.bests[0].side == 3
+    s.game.assisted = true
+    s.game.score = 1000
+    s.note_best()
+    assert s.best() == 100
+    s.game.side = 9
+    assert s.best() == 0
+}
+
+test "the solver plays until stopped and can be undone" {
+    let solver = Solver.new()
+    let s = dealt(4, 42)
+    let before = s.game.clone()
+    assert !think(mut s, mut solver)
+    send(mut s, .ToggleAuto)
+    for _ in 0..20u64 { assert think(mut s, mut solver) }
+    assert s.game.moves == 20 && s.best() == 0
+    send(mut s, .ToggleAuto)
+    assert !s.auto
+    send(mut s, .Undo)
+    assert same_board(s.game, before)
+    for msg in [Msg.Cancel, Msg.ToggleSetup, Msg.NewGame, Msg.Move(.Left), Msg.Undo] {
+        send(mut s, .Cancel)
+        send(mut s, .ToggleAuto)
+        assert s.auto
+        send(mut s, msg)
+        assert !s.auto
+    }
+}
+
+test "the solver ends with the game" {
+    let solver = Solver.new()
+    let s = dealt(3, 1)
+    send(mut s, .ToggleAuto)
+    while s.auto { let _ = think(mut s, mut solver) }
+    assert s.game.moves == 149 && s.game.status() == .Over
+    send(mut s, .ToggleAuto)
+    assert !s.auto
+}
+
+test "small tiles slide, and the solver waits for them" {
+    let solver = Solver.new()
+    let s = dealt(100, 7)
+    s.crowded = true
+    assert !s.apply(.Move(.Left))
+    assert s.crossing() && s.ghosts.is_empty()
+    assert s.crossed(5) == 0.0
+    s.tick(1_000_000_000)
+    assert s.crossed(1_000_000_000) == 0.0
+    let half = s.crossed(1_090_000_000)
+    assert half > 0.87 && half < 0.88
+    s.tick(1_179_000_000)
+    assert s.crossing()
+    s.tick(1_180_000_000)
+    assert !s.crossing()
+    s.tick(1_190_000_000)
+    send(mut s, .ToggleAuto)
+    assert think(mut s, mut solver)
+    assert s.crossing() && !think(mut s, mut solver)
+    s.calm = true
+    send(mut s, .Move(.Up))
+    assert !s.crossing()
+    send(mut s, .ToggleAuto)
+    assert think(mut s, mut solver) && think(mut s, mut solver)
+}
+
+test "a screen reader hears the score and can read the board" {
+    let s = started([2, 0, 0, 4])
+    assert s.announcement() == "Score 0"
+    assert s.description() == "Board. 2, empty, empty, 4; empty, empty, empty, empty; empty, empty, empty, empty; empty, empty, empty, empty."
+    s.game.won = true
+    assert s.announcement() == "You made 2048. Score 0"
+    let ended = started([2, 4, 2, 4])
+    for i in 0..16u64 { ended.game.cells[i] = Tile { id: 1, value: if (i + i / 4) % 2 == 0 { 2 } else { 4 } } }
+    assert ended.announcement() == "No moves left. Score 0"
+    let large = dealt(8, 3)
+    assert large.description() == "Board, 8 by 8. Largest tile ${large.game.largest()}, 56 cells empty."
 }

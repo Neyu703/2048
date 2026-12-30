@@ -25,20 +25,36 @@ test "every tile value and label has readable contrast" {
     assert contrast(ACCENT_PRESSED, LIGHT_INK) >= 4.5
 }
 
-test "the board always fits the viewport" {
-    let widths: [f32; 5] = [320.0, 390.0, 844.0, 1440.0, 3440.0]
-    let heights: [f32; 5] = [568.0, 844.0, 390.0, 900.0, 1440.0]
-    for i in 0..5u64 {
-        let l = layout(widths[i], heights[i])
-        assert l.board <= widths[i] && l.board <= heights[i]
-        assert l.board <= 560.0
-        assert l.tile > 0.0
-        assert l.column_gap >= SPACE
+test "everything stays on the page and apart from each other" {
+    let widths: [f32; 6] = [320.0, 390.0, 428.0, 844.0, 568.0, 1440.0]
+    let heights: [f32; 6] = [568.0, 844.0, 926.0, 390.0, 320.0, 900.0]
+    for i in 0..6u64 {
+        for count in [3u64, 4, 100] {
+            let l = layout(widths[i], heights[i], count)
+            let d = l.dialog
+            let rects: [Rect; 9] = [l.title, l.score, l.best, l.board, l.actions[0], l.actions[1], l.actions[2], l.actions[3], l.note]
+            for a in 0..9u64 {
+                let r = rects[a]
+                assert r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= widths[i] + 0.01 && r.y + r.h <= heights[i] + 0.01
+                for b in 0..a {
+                    let o = rects[b]
+                    assert r.x + r.w <= o.x + 0.01 || o.x + o.w <= r.x + 0.01 || r.y + r.h <= o.y + 0.01 || o.y + o.h <= r.y + 0.01
+                }
+            }
+            for r in [d.size, d.smaller, d.slider, d.larger, d.seed_label, d.seed, d.same_seed, d.start, d.cancel, d.build, l.choices[0], l.choices[1]] {
+                assert r.x >= l.board.x && r.y >= l.board.y && r.x + r.w <= l.board.x + l.board.w + 0.01 && r.y + r.h <= l.board.y + l.board.h
+            }
+            assert l.actions[3].h >= TOUCH && d.smaller.w >= TOUCH
+            assert l.readable() == (count < 100)
+        }
     }
-    assert layout(844.0, 390.0).landscape
-    assert !layout(390.0, 844.0).landscape
-    assert layout(428.0, 926.0).tall
-    assert !layout(428.0, 740.0).tall
+    assert layout(844.0, 390.0, 4).landscape
+    assert !layout(390.0, 844.0, 4).landscape
+}
+
+test "the slider reaches both ends and common sizes" {
+    assert side_at(0.0) == 3 && side_at(1.0) == 1000 && side_at(5.0) == 1000
+    for side in [3u64, 4, 5, 8, 10, 20, 100, 500, 1000] { assert side_at(share_of(side)) == side }
 }
 
 test "swipes follow the dominant axis and ignore taps" {
@@ -75,20 +91,30 @@ test "a narrow 1 leaves no empty columns" {
 priv struct App {
     model: Session
     surface: ui.web.Surface<Msg>
-    saved: str
     meter: Meter
+    page: Page
 }
 
 /// A surface showing the saved game `saved`, drawn once.
 priv fn open_with(width: f32, height: f32, saved: str) -> App {
-    let app = App { model: Session.blank(), surface: ui.web.Surface.open<Msg>(width, height, false), saved: "", meter: Meter.new() }
+    let app = App {
+        model: Session.blank()
+        surface: ui.web.Surface.open<Msg>(width, height, false)
+        meter: Meter.new()
+        page: Page { width, height }
+    }
     assert restore(mut app.model, std.bytes.of_str(saved))
     frame(mut app, 1, 0, 0, 0)
     app
 }
 
+priv fn step(mut app: App, at_ms: u64, kind: u32, a: i32, b: i32) -> ui.web.FrameHeader {
+    let stamp: Option<u64> = if kind == 0 { .Some(at_ms * 1_000_000) } else { .None }
+    advance(mut app.model, mut app.surface, mut app.meter, app.page, stamp, at_ms * 1_000_000, kind, 0, a, b)
+}
+
 priv fn frame(mut app: App, at_ms: u64, kind: u32, a: i32, b: i32) {
-    let header = advance(mut app.model, mut app.surface, mut app.meter, if kind == 0 { .Some(at_ms * 1_000_000) } else { .None }, at_ms * 1_000_000, kind, 0, a, b)
+    let header = step(mut app, at_ms, kind, a, b)
     assert !header.quit
 }
 
@@ -145,41 +171,71 @@ test "the win and game over screens draw at every size" {
     let heights: [f32; 3] = [480.0, 390.0, 900.0]
     for i in 0..3u64 {
         let a = open_with(widths[i], heights[i], won)
-        assert status(a.model.game) == .Won
+        assert a.model.game.status() == .Won
         press(mut a, 10, 'a')
         assert a.model.turn == 0
         let b = open_with(widths[i], heights[i], over)
-        assert status(b.model.game) == .Over
+        assert b.model.game.status() == .Over
         press(mut b, 10, 'a')
         assert b.model.turn == 0
     }
 }
 
-/// The buttons the host is told about, plus the swipe area.
-priv fn controls(mut app: App) -> u32 {
-    let header = advance(mut app.model, mut app.surface, mut app.meter, .None, 1_000_000_000, 0, 0, 0, 0)
-    header.controls
-}
+priv fn controls(mut app: App) -> u32 { step(mut app, 1000, 0, 0, 0).controls }
 
-test "every action shows once, also while an overlay is up" {
+priv const OVER: str = "1;0;0,0,3,1,2,1,2,2,1,2,1,1,2,1,2,2,1,2,1;0,0,3,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+
+test "every action shows once in every state" {
+    // The swipe area, the title and the four buttons.
     let playing = open_with(428.0, 926.0, "1;0;0,0,3,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0;0,0,3,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0")
+    assert controls(mut playing) == 6
     let won = open_with(428.0, 926.0, "1;0;0,1,3,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0;")
-    let over = open_with(926.0, 428.0, "1;0;0,0,3,1,2,1,2,2,1,2,1,1,2,1,2,2,1,2,1;0,0,3,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0")
-    let usual = controls(mut playing)
-    assert controls(mut won) == usual
-    assert controls(mut over) == usual
+    assert controls(mut won) == 6
+    // A finished game needs no solver.
+    let over = open_with(926.0, 428.0, OVER)
+    assert controls(mut over) == 5
+    press(mut over, 1100, 'b')
+    let dialog = controls(mut over)
+    press(mut over, 1200, 27)
+    assert controls(mut over) == 5
+    // Swipe area, title, smaller, larger, start and cancel. "Same seed" is off without a seed.
+    assert dialog == 6
 }
 
-test "saving writes only changes that fit" {
-    let model = Session.blank()
-    let saved = ""
-    let out = [0u8; 1024]
-    assert snapshot(model, mut saved, mut out) == 0
-    model.start(1)
-    let tiny = [0u8; 4]
-    assert snapshot(model, mut saved, mut tiny) == 0
-    assert snapshot(model, mut saved, mut out) > 0
-    assert snapshot(model, mut saved, mut out) == 0
+test "keys open the dialog, start a game and let the solver play" {
+    let app = open_with(428.0, 926.0, TWO_TWOS)
+    press(mut app, 10, 'b')
+    app.model.choose_side(6)
+    app.model.choose_seed(42)
+    app.model.build = 7
+    app.surface.win.invalidate()
+    frame(mut app, 30, 0, 0, 0)
+    press(mut app, 40, 13)
+    assert app.model.game.side == 6 && app.model.game.seed == 42
+    press(mut app, 50, 'P')
+    let solver = Solver.new()
+    assert app.model.auto
+    for i in 0..5u64 {
+        assert think(mut app.model, mut solver)
+        app.surface.win.invalidate()
+        assert step(mut app, 60 + i * 16, 0, 0, 0).wakeup is .Now
+    }
+    assert app.model.game.moves == 5
+    press(mut app, 200, 'p')
+    assert !app.model.auto
+}
+
+test "a board of small tiles asks for frames until they have arrived" {
+    let app = open_with(428.0, 926.0, TWO_TWOS)
+    app.model.game = Game.new(100, 3, 1)
+    app.surface.win.invalidate()
+    press(mut app, 10, 'a')
+    assert app.model.crossing()
+    assert step(mut app, 20, 0, 0, 0).wakeup is .Now
+    frame(mut app, 210, 0, 0, 0)
+    assert !app.model.crossing()
+    frame(mut app, 230, 0, 0, 0)
+    assert !(step(mut app, 250, 0, 0, 0).wakeup is .Now)
 }
 
 test "bad saves leave the game alone" {
@@ -190,26 +246,75 @@ test "bad saves leave the game alone" {
     assert !model.started
 }
 
-test "the wasm exports wrap the same functions and reject unknown handles" {
-    let h = open_surface(390.0, 844.0, true)
-    assert load_game(h, std.bytes.of_str(TWO_TWOS))
-    set_build(h, 0x0a3f00c1)
+test "the exports drive a whole game and reject unknown handles" {
+    let h = open_surface(428.0, 926.0, false)
     let header = [0u32; 32]
+    let out = [0u8; 8192]
+    let numbers = [0.0f64; 11]
+    let pixels = Vec.filled<u32>(1200 * 1200, 0)
+    assert save_size(h) == 0
+    seed_game(h, 5)
+    set_build(h, 0x0a3f00c1)
     assert step_surface(h, 1_000_000, 0, 0, 0, 0, mut header) != 0
-    let out = [0u8; 1024]
+    assert save_size(h) > 0
+    let tiny = [0u8; 4]
+    assert save_game(h, mut tiny) == 0
     assert save_game(h, mut out) > 0
+    assert save_size(h) == 0
+    assert load_game(h, std.bytes.of_str(TWO_TWOS))
+    assert describe_game(h, mut out) > 20 && describe_game(h, mut tiny) == 0
+    assert fit_board(h, 3.0, mut numbers) == 0
+    assert !read_dialog(h, mut numbers)
+    assert game_state(h) == 0 && !think_once(h)
+
+    // The dialog, then a board of small tiles.
+    let _ = step_surface(h, 2_000_000, ui.engine.EV_KEY, 0, 98, 0, mut header)
+    let _ = step_surface(h, 2_500_000, ui.engine.EV_KEY, 0, 102, 0, mut header)
+    assert game_state(h) == 6
+    set_step(h, 604)
+    set_seed(h, 42)
+    let short = [0.0f64; 3]
+    assert !read_dialog(h, mut short) && read_dialog(h, mut numbers)
+    assert numbers[9] == 100.0 && numbers[10] == 42.0 && numbers[2] > 200.0 && numbers[7] == 48.0
+    let _ = step_surface(h, 3_000_000, ui.engine.EV_KEY, 0, 13, 0, mut header)
+    assert fit_board(h, 3.0, mut numbers) == 1200
+    assert numbers[2] == 404.0 && fit_board(h, 3.0, mut short) == 0
+    assert paint_board(h, 3_000_000, mut pixels)
+    assert !paint_board(h, 3_000_000, mut pixels)
+    let _ = step_surface(h, 4_000_000, ui.engine.EV_KEY, 0, 112, 0, mut header)
+    assert game_state(h) == 3
+    assert think_once(h) && !think_once(h)
+    note_thought(h, 900)
+    note_draw(h, 900)
+    note_engine(h, 1000)
+    assert is_sliding(h)
+    assert paint_board(h, 4_000_000, mut pixels) && paint_board(h, 5_000_000, mut pixels)
+    // Turning the phone changes the size of the page.
+    let _ = step_surface(h, 6_000_000, ui.engine.EV_RESIZE, 0, 926 * 16, 428 * 16, mut header)
+    let _ = fit_board(h, 3.0, mut numbers)
+    assert numbers[2] == 404.0 && numbers[0] > 200.0
+    assert play_out(1, 100) != play_out(2, 100)
+
     assert close_surface(h)
     assert !load_game(h, std.bytes.of_str(TWO_TWOS))
-    assert save_game(h, mut out) == 0
+    assert save_size(h) == 0 && save_game(h, mut out) == 0 && describe_game(h, mut out) == 0
+    assert step_surface(h, 7_000_000, 0, 0, 0, 0, mut header) == 0
+    assert !think_once(h) && game_state(h) == 0 && !read_dialog(h, mut numbers)
+    assert fit_board(h, 3.0, mut numbers) == 0 && !paint_board(h, 0, mut pixels)
     set_build(h, 1)
-    assert step_surface(h, 2_000_000, 0, 0, 0, 0, mut header) == 0
+    seed_game(h, 1)
+    set_step(h, 1)
+    set_seed(h, 1)
+    note_thought(h, 1)
+    note_draw(h, 1)
+    note_engine(h, 1)
 }
 
 test "the title shows the frame rate, by tap or key, and a swipe there still moves" {
     let app = open_with(390.0, 844.0, TWO_TWOS)
     // The title is centred at the top of a tall phone.
     let tap_x: i32 = 195 * 16
-    let title_y = (layout(390.0, 844.0).top + 30.0).to_i32() * 16
+    let title_y = layout(390.0, 844.0, 4).title.middle_y().to_i32() * 16
     frame(mut app, 10, ui.engine.EV_DOWN, tap_x, title_y)
     frame(mut app, 20, ui.engine.EV_UP, tap_x, title_y)
     assert app.model.perf_shown
@@ -244,8 +349,7 @@ test "the stamp times the meter, the game clock keeps running forwards" {
 
 /// Whether another frame is wanted after a tick at `at_ms`.
 priv fn wants_frames(mut app: App, at_ms: u64) -> bool {
-    let header = advance(mut app.model, mut app.surface, mut app.meter, .Some(at_ms * 1_000_000), at_ms * 1_000_000, 0, 0, 0, 0)
-    header.wakeup is .Now
+    step(mut app, at_ms, 0, 0, 0).wakeup is .Now
 }
 
 /// Ticks every 16 ms; returns the time of the last one.

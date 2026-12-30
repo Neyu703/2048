@@ -1,4 +1,4 @@
-/// Frame rate over the last frames. The game draws on demand unless the display is on, so only
+/// Frame rate and drawing time over the last frames. The game draws on demand unless the display is on, so only
 /// gaps between consecutive frames of one animation count; a pause is never a dip.
 namespace blood2048
 
@@ -19,20 +19,32 @@ pub struct Readout {
     /// Frame rate at the 99th percentile frame time.
     pub low: u64 = 0
     pub worst_ms: u64 = 0
+    /// Average time to draw a frame, and what the solver needs for one move, in microseconds.
+    pub draw_us: u64 = 0
+    pub solver_us: u64 = 0
+    /// Random moves per second the rules manage on this device.
+    pub engine: u64 = 0
 }
 
 pub struct Meter {
     /// Ring of frame gaps in microseconds.
     pub gaps: [u32; 600]
+    /// Drawing times of the same frames.
+    pub draws: [u32; 600]
     pub count: u64 = 0
     pub next: u64 = 0
     pub total_us: u64 = 0
     /// Time of the previous frame while its animation goes on.
     pub previous: Option<u64> = Option.None
     pub refreshed_ns: u64 = 0
+    /// The newest slot still waits for its drawing time.
+    pub undrawn: bool = false
+    pub engine: u64 = 0
+    pub thought_us: u64 = 0
+    pub thoughts: u64 = 0
 }
 
-pub fn Meter.new() -> Meter { Meter { gaps: [0u32; 600] } }
+pub fn Meter.new() -> Meter { Meter { gaps: [0u32; 600], draws: [0u32; 600] } }
 
 /// Takes one animation frame at `now_ns`.
 pub fn Meter.frame(mut m: Meter, at_ns: u64) {
@@ -46,8 +58,29 @@ pub fn Meter.frame(mut m: Meter, at_ns: u64) {
         m.count += 1
     }
     m.gaps[m.next] = gap.to_u32()
+    m.draws[m.next] = 0
+    m.undrawn = true
     m.total_us += gap
     m.next = (m.next + 1) % WINDOW
+}
+
+/// How long the frame that was just taken needed to be drawn.
+pub fn Meter.drawn(mut m: Meter, us: u64) {
+    if !m.undrawn { return }
+    m.undrawn = false
+    m.draws[(m.next + WINDOW - 1) % WINDOW] = std.num.min<u64>(us, SUSPENDED_US).to_u32()
+}
+
+/// The solver needed `us` for one more move.
+pub fn Meter.thought(mut m: Meter, us: u64) {
+    m.thought_us += us
+    m.thoughts += 1
+}
+
+/// A new run of the solver begins.
+pub fn Meter.forget_thoughts(mut m: Meter) {
+    m.thought_us = 0
+    m.thoughts = 0
 }
 
 /// The frame at `at_ns` will be followed by another.
@@ -67,7 +100,8 @@ fn back(m: Meter, index: u64) -> u64 {
 }
 
 pub fn Meter.read(m: Meter) -> Readout {
-    if m.count < ENOUGH { return Readout {} }
+    let solver_us = if m.thoughts == 0 { 0u64 } else { m.thought_us / m.thoughts }
+    if m.count < ENOUGH { return Readout { solver_us, engine: m.engine } }
     let frames: u64 = 0
     let us: u64 = 0
     while frames < m.count && us < RECENT_US {
@@ -76,7 +110,11 @@ pub fn Meter.read(m: Meter) -> Readout {
     }
     // A copy on the stack; its unused slots are zero and sort to the front.
     let sorted = [0u32; 600]
-    for i in 0..m.count { sorted[i] = m.gaps[i] }
+    let drawn: u64 = 0
+    for i in 0..m.count {
+        sorted[i] = m.gaps[i]
+        drawn += m.draws[i].to_u64()
+    }
     sorted.sort()
     let unused = WINDOW - m.count
     let p99 = sorted[unused + (m.count * 99 + 99) / 100 - 1].to_u64()
@@ -85,6 +123,9 @@ pub fn Meter.read(m: Meter) -> Readout {
         average: rate(m.count, m.total_us)
         low: rate(1, p99)
         worst_ms: (sorted[WINDOW - 1].to_u64() + 500) / 1000
+        draw_us: drawn / m.count
+        solver_us
+        engine: m.engine
     }
 }
 
@@ -95,6 +136,7 @@ pub fn Meter.reset(mut m: Meter) {
     m.total_us = 0
     m.previous = .None
     m.refreshed_ns = 0
+    m.undrawn = false
 }
 
 /// Replaces `shown` at most four times a second; true when it now reads differently.
@@ -107,21 +149,51 @@ pub fn Meter.refresh(mut m: Meter, now_ns: u64, mut shown: Readout) -> bool {
     true
 }
 
-/// `value` right aligned in three cells, so the text does not move when digits change.
-fn cell(value: u64) -> str {
-    if value == 0 { return "  –" }
-    if value < 10 { return "  $value" }
-    if value < 100 { return " $value" }
-    "$value"
+/// Milliseconds with `places` digits after the point, from microseconds.
+fn milliseconds(us: u64, places: u64) -> str {
+    let unit: u64 = if places == 1 { 100 } else { 10 }
+    let one = 1000 / unit
+    let rounded = (us + unit / 2) / unit
+    let rest = rounded % one
+    let zero = if places == 2 && rest < 10 { "0" } else { "" }
+    "${rounded / one}.$zero$rest ms"
+}
+
+/// 950, 12k or 3.4M.
+fn compact(value: u64) -> str {
+    if value >= 1_000_000 {
+        let tenths = (value + 50_000) / 100_000
+        return "${tenths / 10}.${tenths % 10}M"
+    }
+    if value >= 1000 { "${(value + 500) / 1000}k" } else { "$value" }
 }
 
 /// Eight lower case hex digits.
-fn hex(id: u32) -> str {
+pub fn hex(id: u32) -> str {
     std.enc.hex_str([(id >> 24).to_u8(), (id >> 16).to_u8(), (id >> 8).to_u8(), id.to_u8()])
 }
 
-/// The two lines of the display; the first ends with the build id when there is one.
-pub fn readout_lines(r: Readout, build: u32) -> (str, str) {
-    let version = if build == 0 { "" } else { " · ${hex(build)}" }
-    ("FPS ${cell(r.fps)} · avg ${cell(r.average)}$version", "1% low ${cell(r.low)} · worst ${cell(r.worst_ms)} ms")
+/// Label and value of one figure.
+pub struct Figure {
+    pub label: str
+    pub value: str
+}
+
+fn or_dash(move text: str, shown: bool) -> str { if shown { text } else { "–" } }
+
+/// The figures in display order; a dash stands for what is not known yet.
+pub fn figures(r: Readout) -> Vec<Figure> {
+    let known = r.fps > 0
+    let out: Vec<Figure> = []
+    out.push(Figure { label: "FPS", value: or_dash("${r.fps}", known) })
+    out.push(Figure { label: "Average", value: or_dash("${r.average}", known) })
+    out.push(Figure { label: "1% low", value: or_dash("${r.low}", known) })
+    out.push(Figure { label: "Worst", value: or_dash("${r.worst_ms} ms", known) })
+    out.push(Figure { label: "Draw", value: or_dash(milliseconds(r.draw_us, 1), known) })
+    if r.solver_us > 0 {
+        out.push(Figure { label: "Solver", value: milliseconds(r.solver_us, 2) })
+    } else {
+        out.push(Figure { label: "Moves/s", value: or_dash(compact(r.engine), r.engine > 0) })
+    }
+    out
 }

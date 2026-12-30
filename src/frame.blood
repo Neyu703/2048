@@ -1,15 +1,30 @@
 /// Wasm exports binding the game to `ui.web.Surface`, adapted from Blood's `tools/ui-preview/frame.blood`
-/// (MIT), plus saving and loading.
+/// (MIT), plus saving, the solver, the figures and what the page needs for the dialog and for
+/// boards of small tiles.
 namespace blood2048
 
 struct State {
     model: Session
     surface: ui.web.Surface<Msg>
-    saved: str
     meter: Meter
     /// Display time of the frame about to be drawn, if this step is one.
     vsync: Option<u64> = Option.None
     motion: Motion = Motion {}
+    page: Page
+    /// Randomness from the page for the very first board.
+    chance: u64 = 1
+    solver: Solver
+    crowd: Crowd = Crowd {}
+    /// The revision that was last written out, and the turn that was last painted as an image.
+    saved: u64 = 0
+    painted: Option<u64> = Option.None
+}
+
+/// Size of the page in points.
+@derive(Copy)
+pub struct Page {
+    pub width: f32
+    pub height: f32
 }
 
 /// How long after a move its springs may still be moving tiles.
@@ -27,10 +42,11 @@ pub struct Motion {
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
     std.hot.box_new<State>(State {
-        model: Session.blank()
+        model: Session { calm: reduced, ..Session.blank() }
         surface: ui.web.Surface.open<Msg>(width, height, reduced)
-        saved: ""
         meter: Meter.new()
+        page: Page { width, height }
+        solver: Solver.new()
     })
 }
 
@@ -47,7 +63,9 @@ pub fn step_surface(
     defer { std.hot.box_put<State>(handle, move s) }
     let stamp = s.vsync
     s.vsync = .None
-    let h = advance(mut s.model, mut s.surface, mut s.meter, stamp, now_ns, kind, mods, a, b)
+    if kind == ui.engine.EV_RESIZE { s.page = Page { width: a.to_f32() / 16.0, height: b.to_f32() / 16.0 } }
+    s.model.start(s.chance)
+    let h = advance(mut s.model, mut s.surface, mut s.meter, s.page, stamp, now_ns, kind, mods, a, b)
     s.motion.watch(s.model, now_ns, h.wakeup is .Now)
     ui.web.write_header(h, mut header)
 }
@@ -159,17 +177,22 @@ pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 
     s.surface.copy_surfaces(mut out[0u64..len])
 }
 
-/// One frame: deal if needed, gather chance from the player's input, then let the UI run.
+/// One frame, or one input: let the interface run and time it if the figures are shown.
 pub fn advance(
-    mut model: Session, mut surface: ui.web.Surface<Msg>, mut meter: Meter,
+    mut model: Session, mut surface: ui.web.Surface<Msg>, mut meter: Meter, page: Page,
     stamp: Option<u64>, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32,
 ) -> ui.web.FrameHeader {
-    model.start(now_ns)
     let shown = model.perf_shown
-    // Frame ticks carry no chance; only the player's inputs do.
-    if kind != 0 { model.stir(now_ns) }
+    let auto = model.auto
+    model.crowded = !layout(page.width, page.height, model.game.side).readable()
     // Only animation frames carry a stamp; input can arrive between two of them.
-    if stamp is .Some(at) { meter.frame(at) }
+    if stamp is .Some(at) {
+        meter.frame(at)
+        let crossing = model.crossing()
+        model.tick(now_ns)
+        // Without tiles on their way nobody needs the next frame any more.
+        if crossing != model.crossing() { surface.win.invalidate() }
+    }
     // Nothing else redraws the text while the board is at rest.
     if meter.refresh(now_ns, mut model.readout) && shown { surface.win.invalidate() }
     let header = surface.step_with(mut model, now_ns, kind, mods, a, b, draw, on)
@@ -179,12 +202,20 @@ pub fn advance(
     } else if stamp is .Some(at) {
         meter.follow(at)
     }
+    if model.auto && !auto { meter.forget_thoughts() }
     // Switched on: measure from here, not from the frames of earlier animations.
     if model.perf_shown && !shown {
         meter.reset()
         model.readout = Readout {}
     }
     header
+}
+
+/// Lets the solver make its move for this frame, if it is playing and the board has come to rest.
+pub fn think(mut model: Session, mut solver: Solver) -> bool {
+    if !model.auto || model.crossing() { return false }
+    model.think(mut solver)
+    true
 }
 
 /// Whether tiles are on their way, after a step at `now_ns`.
@@ -201,28 +232,19 @@ pub fn restore(mut model: Session, data: [u8]) -> bool {
     let .Ok(text) = try std.text.from_utf8_slice(data) else { return false }
     let .Some(session) = decode(text) else { return false }
     let build = model.build
-    model = session
+    let calm = model.calm
+    model = move session
     model.build = build
+    model.calm = calm
     true
 }
 
-/// Writes the game into `out` and returns its length; 0 when nothing differs from `saved`.
-pub fn snapshot(model: Session, mut saved: str, mut out: [u8]) -> u32 {
-    if !model.started { return 0u32 }
-    let text = encode(model)
-    if text == saved || text.len() > out.len() { return 0u32 }
-    for i in 0..text.len() { out[i] = text.byte(i) }
-    let len = text.len().to_u32()
-    saved = move text
-    len
-}
-
-/// True while tiles move; the page must not reload then.
+/// True while tiles move or the solver plays; the page must not reload then.
 @export("is_sliding")
 pub fn is_sliding(handle: u64) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
-    s.motion.sliding
+    s.motion.sliding || s.model.auto || s.model.crossing()
 }
 
 /// Empties the frame rate window, for a page that was out of sight.
@@ -259,10 +281,159 @@ pub fn load_game(handle: u64, data: [u8]) -> bool {
     restore(mut s.model, data)
 }
 
-/// Writes the game into `out` and returns its length; 0 when it has not changed since the last call.
+/// Bytes that `save_game` needs at most; 0 when nothing has changed since its last call.
+@export("save_size")
+pub fn save_size(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    if !s.model.started || s.saved == s.model.revision { 0 } else { save_bound(s.model).to_u32() }
+}
+
+/// Writes the game into `out` and returns its length; 0 if it does not fit.
 @export("save_game")
 pub fn save_game(handle: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    snapshot(s.model, mut s.saved, mut out)
+    let text = encode(s.model)
+    if text.len() > out.len() { return 0u32 }
+    let len = std.slice.copy_bytes(mut out, text.view_of())
+    s.saved = s.model.revision
+    len.to_u32()
+}
+
+/// Randomness for the first board; the module has none of its own.
+@export("seed_game")
+pub fn seed_game(handle: u64, chance: u64) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.chance = chance
+}
+
+/// One move of the solver; false if it does not play or waits for the tiles.
+@export("think")
+pub fn think_once(handle: u64) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let thought = think(mut s.model, mut s.solver)
+    if thought { s.surface.win.invalidate() }
+    thought
+}
+
+/// How long the solver's move and the drawing of a frame took; the module has no clock.
+@export("note_thought")
+pub fn note_thought(handle: u64, us: u32) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.meter.thought(us.to_u64())
+}
+
+@export("note_draw")
+pub fn note_draw(handle: u64, us: u32) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.meter.drawn(us.to_u64())
+}
+
+/// Random moves per second, measured by the page with `play_out`.
+@export("note_engine")
+pub fn note_engine(handle: u64, moves: u32) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.meter.engine = moves.to_u64()
+}
+
+/// Random games without a screen; the result proves that the work was done.
+@export("play_out")
+pub fn play_out(seed: u32, moves: u32) -> u64 {
+    blood2048.playout.random_games(seed.to_u64(), moves.to_u64())
+}
+
+/// 1: the solver plays, 2: the figures are shown, 4: the dialog is open.
+@export("game_state")
+pub fn game_state(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let auto: u32 = if s.model.auto { 1 } else { 0 }
+    let figures: u32 = if s.model.perf_shown { 2 } else { 0 }
+    let open: u32 = if s.model.setup.is_some() { 4 } else { 0 }
+    auto + figures + open
+}
+
+/// Where the page has to put its slider and its seed field (x, y, width and height each), then the
+/// slider's step, the size and the seed. False while the dialog is closed.
+@export("read_dialog")
+pub fn read_dialog(handle: u64, mut out: [f64]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let .Some(open) = s.model.setup else { return false }
+    if out.len() < 11 { return false }
+    let d = layout(s.page.width, s.page.height, s.model.game.side).dialog
+    let rects: [Rect; 2] = [d.slider, d.seed]
+    for i in 0u64..2 {
+        out[4 * i] = rects[i].x.to_f64()
+        out[4 * i + 1] = rects[i].y.to_f64()
+        out[4 * i + 2] = rects[i].w.to_f64()
+        out[4 * i + 3] = rects[i].h.to_f64()
+    }
+    out[8] = share_of(open.side) * SLIDER_STEPS
+    out[9] = open.side.to_f64()
+    out[10] = open.seed.to_f64()
+    true
+}
+
+/// The page's slider was moved.
+@export("set_step")
+pub fn set_step(handle: u64, step: u32) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.choose_side(side_at(step.to_f64() / SLIDER_STEPS))
+    s.surface.win.invalidate()
+}
+
+/// The page's seed field was changed; 0 when it is empty.
+@export("set_seed")
+pub fn set_seed(handle: u64, seed: u32) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.choose_seed(seed.to_u64())
+    s.surface.win.invalidate()
+}
+
+/// Pixels per side of the image that shows a board of small tiles, and in `out` the x, y, width
+/// and height of the board. 0 when the board is not an image.
+@export("fit_board")
+pub fn fit_board(handle: u64, density: f32, mut out: [f64]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let l = layout(s.page.width, s.page.height, s.model.game.side)
+    if l.readable() || out.len() < 4 { return 0u32 }
+    if s.crowd.fit(s.model.game.side, (l.board.w * density).to_u64()) { s.painted = .None }
+    out[0] = l.board.x.to_f64()
+    out[1] = l.board.y.to_f64()
+    out[2] = l.board.w.to_f64()
+    out[3] = l.board.h.to_f64()
+    s.crowd.width().to_u32()
+}
+
+/// Paints that image into `out` as RGBA; false if it still looks the same.
+@export("paint_board")
+pub fn paint_board(handle: u64, now_ns: u64, mut out: [u32]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    if s.painted is .Some(turn) {
+        if turn == s.model.turn { return false }
+    }
+    s.painted = if s.model.crossing() { .None } else { .Some(s.model.turn) }
+    s.crowd.paint(s.model, now_ns, mut out)
+}
+
+/// What a screen reader should say about the last move, a line break, and the board in words.
+@export("describe_game")
+pub fn describe_game(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let text = "${s.model.announcement()}\n${s.model.description()}"
+    if text.len() > out.len() { return 0u32 }
+    let bytes: [u8] = text
+    std.slice.copy_bytes(mut out, bytes).to_u32()
 }

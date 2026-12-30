@@ -1,14 +1,21 @@
 /// Pure 2048 rules: deterministic from the seed held in `Game.rng`.
 namespace blood2048
 
+/// Side length of the classic board.
 pub const SIDE: u64 = 4
-pub const CELLS: u64 = 16
+pub const MIN_SIDE: u64 = 3
+pub const MAX_SIDE: u64 = 1000
+/// Nine digits, easy to type on another device.
+pub const MAX_SEED: u64 = 999_999_999
 pub const WIN_VALUE: u32 = 2048
 /// Tiles of this value no longer merge, so a value can never overflow.
 pub const MAX_VALUE: u32 = 1073741824
 
 @derive(Eq, Show, Copy)
 pub enum Dir { Up, Down, Left, Right }
+
+/// The order in which moves are tried; the first of two equally good ones wins.
+pub const DIRS: [Dir; 4] = [Dir.Up, Dir.Down, Dir.Left, Dir.Right]
 
 /// A tile with a stable identity so the view can animate it. `value` 0 means an empty cell.
 @derive(Eq, Show, Copy)
@@ -17,29 +24,35 @@ pub struct Tile {
     pub value: u32 = 0
 }
 
-@derive(Copy)
 pub struct Game {
-    pub cells: [Tile; 16]
+    pub side: u64 = SIDE
+    /// The cells row by row.
+    pub cells: Vec<Tile>
+    /// The same seed, size and moves always give the same game. 0 when unknown.
+    pub seed: u64 = 0
+    pub moves: u64 = 0
     pub score: u64 = 0
     pub rng: u64 = 0
     pub next_id: u32 = 1
     pub won: bool = false
     pub keep_going: bool = false
+    /// The solver has played in this game, so it does not count towards the best score.
+    pub assisted: bool = false
 }
 
 /// A tile consumed by a merge: it slides into cell `to` and then disappears.
-@derive(Copy)
+@derive(Eq, Copy)
 pub struct Ghost {
     pub tile: Tile = Tile {}
     pub to: u64 = 0
 }
 
-/// What one move did, for the view.
-@derive(Copy)
-pub struct Moved {
-    pub changed: bool = false
-    pub ghosts: [Ghost; 16]
-    pub ghost_count: u64 = 0
+/// The way of one tile during a move.
+@derive(Eq, Copy)
+pub struct Trip {
+    pub exponent: u32
+    pub from: u32
+    pub to: u32
 }
 
 /// SplitMix64 step.
@@ -51,111 +64,176 @@ pub fn mix(seed: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-fn draw_random(mut g: Game) -> u64 {
-    g.rng = mix(g.rng)
-    g.rng
+/// A short seed drawn from `chance`.
+pub fn short_seed(chance: u64) -> u64 { mix(chance) % 999_999 + 1 }
+
+/// Two to the power of `exponent`, or an empty cell for 0.
+pub fn value_of(exponent: u64) -> u32 {
+    if exponent == 0 { 0 } else { 1u32 << exponent.to_u32() }
 }
 
-pub fn empty_cells() -> [Tile; 16] { [Tile {}; 16] }
+pub fn Tile.exponent(t: Tile) -> u64 {
+    if t.value == 0 { 0 } else { t.value.trailing_zeros().to_u64() }
+}
 
-/// Cell index of position `pos` in line `line`, counted from the edge the move pushes towards.
-pub fn cell_at(dir: Dir, line: u64, pos: u64) -> u64 {
+/// A line of cells in the direction of a move, counted from the edge the move pushes towards.
+/// Steps wrap, so that lines can also run backwards.
+@derive(Copy)
+struct Lines {
+    first: u64
+    /// From one line to the next, and from one cell to the next.
+    across: u64
+    along: u64
+}
+
+@overflow(wrap)
+fn lines(side: u64, dir: Dir) -> Lines {
     match dir {
-        Dir.Left => line * SIDE + pos
-        Dir.Right => line * SIDE + (SIDE - 1 - pos)
-        Dir.Up => pos * SIDE + line
-        Dir.Down => (SIDE - 1 - pos) * SIDE + line
+        Dir.Left => Lines { first: 0, across: side, along: 1 }
+        Dir.Right => Lines { first: side - 1, across: side, along: 0 - 1 }
+        Dir.Up => Lines { first: 0, across: 1, along: side }
+        Dir.Down => Lines { first: (side - 1) * side, across: 1, along: 0 - side }
     }
 }
 
-pub fn count_empty(g: Game) -> u64 {
+/// Cell index of position `pos` in line `line`.
+@inline @overflow(wrap)
+fn Lines.at(l: Lines, line: u64, pos: u64) -> u64 { l.first + line * l.across + pos * l.along }
+
+pub fn Game.new(side: u64, seed: u64, first_id: u32) -> Game {
+    let g = Game { side, cells: Vec.filled<Tile>(side * side, Tile {}), seed, rng: seed, next_id: first_id }
+    g.spawn()
+    g.spawn()
+    g
+}
+
+pub fn Game.count_empty(g: Game) -> u64 {
     let n: u64 = 0
-    for i in 0..CELLS {
-        if g.cells[i].value == 0 { n += 1 }
+    for tile in g.cells {
+        if tile.value == 0 { n += 1 }
     }
     n
 }
 
-/// Puts a 2 (90 %) or a 4 (10 %) on a random empty cell. Does nothing on a full board.
-pub fn spawn(mut g: Game) {
-    let free = count_empty(g)
-    if free == 0 { return }
-    let pick = draw_random(mut g) % free
-    let value: u32 = if draw_random(mut g) % 10 == 0 { 4 } else { 2 }
-    let seen: u64 = 0
-    for i in 0..CELLS {
-        if g.cells[i].value != 0 { continue }
-        if seen == pick {
-            g.cells[i] = Tile { id: g.next_id, value }
-            g.next_id += 1
-            return
-        }
-        seen += 1
+pub fn Game.largest(g: Game) -> u32 {
+    let most: u32 = 0
+    for tile in g.cells {
+        if tile.value > most { most = tile.value }
+    }
+    most
+}
+
+fn Game.random(mut g: Game, below: u64) -> u64 {
+    g.rng = mix(g.rng)
+    g.rng % below
+}
+
+@overflow(wrap)
+fn Game.tile(mut g: Game, value: u32) -> Tile {
+    let id = g.next_id
+    // A huge board uses up all numbers within the hour; by then the old ones are free again.
+    g.next_id = if id == std.u32.MAX { 1 } else { id + 1 }
+    Tile { id, value }
+}
+
+/// New tiles per move: one for every 16 cells, so that large boards fill up like the classic one.
+pub fn Game.spawns(g: Game) -> u64 { std.num.max<u64>(g.side * g.side / (SIDE * SIDE), 1) }
+
+/// Puts 2s (90 %) and 4s (10 %) on random empty cells, as many as there is room for.
+pub fn Game.spawn(mut g: Game) {
+    let count = g.count_empty()
+    let free = Vec.with_capacity<u32>(count)
+    for at in 0..g.cells.len() {
+        if g.cells[at].value == 0 { free.push(at.to_u32()) }
+    }
+    for _ in 0..std.num.min<u64>(g.spawns(), count) {
+        let pick = g.random(free.len())
+        let at = free[pick].to_u64()
+        let last = free.len() - 1
+        free[pick] = free[last]
+        free.truncate(last)
+        let value: u32 = if g.random(10) == 0 { 4 } else { 2 }
+        g.cells[at] = g.tile(value)
     }
 }
 
-pub fn new_game(seed: u64, first_id: u32) -> Game {
-    let g = Game { cells: empty_cells(), rng: seed, next_id: first_id }
-    spawn(mut g)
-    spawn(mut g)
-    g
-}
-
-/// Slides and merges without spawning. Each tile takes part in at most one merge per move.
-pub fn slide(mut g: Game, dir: Dir) -> Moved {
-    let moved = Moved { ghosts: [Ghost {}; 16] }
-    let out = empty_cells()
-    for line in 0..SIDE {
-        let tiles = [Tile {}; 4]
-        let from = [0u64; 4]
-        let n: u64 = 0
-        for pos in 0..SIDE {
-            let at = cell_at(dir, line, pos)
-            if g.cells[at].value != 0 {
-                tiles[n] = g.cells[at]
-                from[n] = at
-                n += 1
+/// Slides and merges without spawning; false if nothing moved. Each tile merges at most once.
+/// `ghosts` receives the tiles that were merged away.
+pub fn Game.slide(mut g: Game, dir: Dir, mut ghosts: Vec<Ghost>) -> bool {
+    let side = g.side
+    let l = lines(side, dir)
+    let changed = false
+    ghosts.clear()
+    for line in 0..side {
+        // Tiles only move towards the edge, so one pass within the board is enough.
+        loop (pos: u64 = 0, place: u64 = 0, open: bool = false) {
+            if pos == side { break }
+            let from = l.at(line, pos)
+            let tile = g.cells[from]
+            if tile.value == 0 { continue(pos + 1, place, open) }
+            if open {
+                let to = l.at(line, place - 1)
+                let partner = g.cells[to]
+                if partner.value == tile.value && tile.value < MAX_VALUE {
+                    let merged = g.tile(tile.value * 2)
+                    g.cells[from] = Tile {}
+                    g.cells[to] = merged
+                    g.score += merged.value.to_u64()
+                    if merged.value == WIN_VALUE { g.won = true }
+                    ghosts.push(Ghost { tile: partner, to })
+                    ghosts.push(Ghost { tile, to })
+                    changed = true
+                    continue(pos + 1, place, false)
+                }
             }
-        }
-        loop (i: u64 = 0, placed: u64 = 0) {
-            if i >= n { break }
-            let dest = cell_at(dir, line, placed)
-            let tile = tiles[i]
-            if i + 1 < n && tiles[i + 1].value == tile.value && tile.value < MAX_VALUE {
-                let value = tile.value * 2
-                out[dest] = Tile { id: g.next_id, value }
-                g.next_id += 1
-                g.score += value.to_u64()
-                if value == WIN_VALUE { g.won = true }
-                moved.ghosts[moved.ghost_count] = Ghost { tile, to: dest }
-                moved.ghosts[moved.ghost_count + 1] = Ghost { tile: tiles[i + 1], to: dest }
-                moved.ghost_count += 2
-                moved.changed = true
-                continue(i + 2, placed + 1)
+            if place != pos {
+                g.cells[from] = Tile {}
+                g.cells[l.at(line, place)] = tile
+                changed = true
             }
-            out[dest] = tile
-            if dest != from[i] { moved.changed = true }
-            continue(i + 1, placed + 1)
+            continue(pos + 1, place + 1, true)
         }
     }
-    g.cells = out
-    moved
+    changed
 }
 
-/// A whole turn: slide, then spawn if anything moved.
-pub fn play(mut g: Game, dir: Dir) -> Moved {
-    let moved = slide(mut g, dir)
-    if moved.changed { spawn(mut g) }
-    moved
+/// Where every tile goes when the board slides, for boards too large to follow single tiles.
+pub fn Game.trips(g: Game, dir: Dir, mut out: Vec<Trip>) {
+    let l = lines(g.side, dir)
+    for line in 0..g.side {
+        loop (pos: u64 = 0, place: u64 = 0, open: u32 = 0) {
+            if pos == g.side { break }
+            let from = l.at(line, pos)
+            let value = g.cells[from].value
+            if value == 0 { continue(pos + 1, place, open) }
+            let merges = value == open && value < MAX_VALUE
+            let after = if merges { place } else { place + 1 }
+            out.push(Trip {
+                exponent: value.trailing_zeros()
+                from: from.to_u32()
+                to: l.at(line, after - 1).to_u32()
+            })
+            continue(pos + 1, after, if merges { 0u32 } else { value })
+        }
+    }
 }
 
-pub fn can_move(g: Game) -> bool {
-    for i in 0..CELLS {
+/// A whole turn: slide, then spawn. False if nothing moved.
+pub fn Game.turn(mut g: Game, dir: Dir, mut ghosts: Vec<Ghost>) -> bool {
+    if !g.slide(dir, mut ghosts) { return false }
+    g.spawn()
+    g.moves += 1
+    true
+}
+
+pub fn Game.can_move(g: Game) -> bool {
+    let side = g.side
+    for i in 0..g.cells.len() {
         let value = g.cells[i].value
         if value == 0 { return true }
         if value >= MAX_VALUE { continue }
-        if i % SIDE + 1 < SIDE && g.cells[i + 1].value == value { return true }
-        if i + SIDE < CELLS && g.cells[i + SIDE].value == value { return true }
+        if i % side + 1 < side && g.cells[i + 1].value == value { return true }
+        if i + side < g.cells.len() && g.cells[i + side].value == value { return true }
     }
     false
 }
@@ -163,10 +241,10 @@ pub fn can_move(g: Game) -> bool {
 @derive(Eq, Show, Copy)
 pub enum Status { Playing, Won, Over }
 
-pub fn status(g: Game) -> Status {
+pub fn Game.status(g: Game) -> Status {
     if g.won && !g.keep_going {
         .Won
-    } else if can_move(g) {
+    } else if g.can_move() {
         .Playing
     } else {
         .Over

@@ -1,5 +1,6 @@
 // Diagnostics, loaded only with `?log` in the address: a button that sends a one-screen report.
-const build = new URL('.', import.meta.url).pathname.split('/').at(-2)
+// The same file serves all three versions of the game; the address names the save and the build.
+const { key: STORE, build } = Object.fromEntries(new URL(import.meta.url).searchParams)
 const BUCKETS = 500 // one per millisecond; anything longer lands in the last one
 const gaps = new Uint32Array(BUCKETS * 10) // tenths, so the rates match the game's own display
 const draws = new Uint32Array(BUCKETS)
@@ -29,11 +30,11 @@ addEventListener('unhandledrejection', (event) => problem('rejected', event.reas
 
 // A move is a save whose board differs from the one before.
 const cells = (save) => save?.split(';')[2]?.split(',').slice(3).join()
-let board = cells(localStorage.getItem('blood-2048'))
+let board = cells(localStorage.getItem(STORE))
 const setItem = Storage.prototype.setItem
 Storage.prototype.setItem = function (key, value) {
   setItem.call(this, key, value)
-  if (key !== 'blood-2048' || cells(value) === board) return
+  if (key !== STORE || cells(value) === board) return
   const dealt = board === undefined
   board = cells(value)
   // The first board of a fresh install is not a move.
@@ -115,12 +116,13 @@ const percentile = (buckets, share) => {
 }
 const average = (buckets) => buckets.reduce((sum, count, ms) => sum + count * ms, 0) / (buckets.reduce((sum, count) => sum + count, 0) || 1)
 const report = () => {
-  const renderer = document.getElementById('back')?.getContext('2d') ? 'canvas2d' : 'webgpu'
+  const canvases = document.querySelectorAll('canvas:not([hidden])').length
   return [
-    `build ${build} · ${renderer} · ${Math.round(performance.now() / 1000)}s`,
+    `${STORE} build ${build} · ${canvases} canvases · ${Math.round(performance.now() / 1000)}s`,
     navigator.userAgent,
     `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}`,
-    `save ${localStorage.getItem('blood-2048')}`,
+    // Boards can have a million cells.
+    `save ${localStorage.getItem(STORE)?.slice(0, 300)}`,
     `swipes ${totals.swipes} moves ${totals.moves} frames ${totals.frames} slow ${totals.slow}`,
     `gap avg ${(average(gaps) / 10).toFixed(1)} med ${percentile(gaps, 0.5) / 10} max ${totals.gap} · draw med ${percentile(draws, 0.5)} max ${totals.draw.toFixed(1)} (ms)`,
     `1% low ${Math.round(10000 / percentile(gaps, 0.99)) || '-'} fps`,
