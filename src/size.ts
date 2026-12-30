@@ -1,5 +1,8 @@
 import { MAX_SIDE, MIN_SIDE } from './engine/game.ts'
 
+/** Largest board whose tiles have room for a number on a phone. */
+export const READABLE_SIDE = 20
+
 /** The slider moves in this many steps. */
 export const SLIDER_STEPS = 1000
 

@@ -1,4 +1,5 @@
 import { countEmpty, largest, statusOf, type Game } from '../engine/game.ts'
+import { READABLE_SIDE } from '../size.ts'
 import { useAppSelector } from '../store/store.ts'
 import { variables } from '../theme.ts'
 import { EndScreen } from './EndScreen.tsx'
@@ -6,8 +7,6 @@ import { PlainBoard } from './PlainBoard.tsx'
 import { SetupDialog } from './SetupDialog.tsx'
 import { Tiles } from './Tiles.tsx'
 
-/** Largest board whose tiles have room for a number on a phone. */
-const READABLE_SIDE = 20
 /** Boards larger than this are described in one sentence instead of cell by cell. */
 const SPOKEN_SIDE = 6
 

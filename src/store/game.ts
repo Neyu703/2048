@@ -24,10 +24,14 @@ export type Speed = Readonly<{
   figures: Figures
 }>
 
+export type Slide = Readonly<{ from: Game; direction: Direction }>
+
 export type GameState = Readonly<{
   session: Session
   /** What the last move merged, for the animation. */
   ghosts: readonly Ghost[]
+  /** The last move and the board before it, for boards too large to follow single tiles. */
+  slide: Slide | undefined
   /** Tiles from this id on have just appeared. */
   newFrom: number
   /** The solver is playing. */
@@ -37,9 +41,17 @@ export type GameState = Readonly<{
   speed: Speed | undefined
 }>
 
+/** What the solver did and the milliseconds it needs on average. */
+export type SolverStep = Readonly<{
+  direction: Direction | undefined
+  game: Game | undefined
+  solver: number
+}>
+
 export const initialState = (session: Session): GameState => ({
   session,
   ghosts: [],
+  slide: undefined,
   newFrom: session.game.nextId,
   auto: false,
   setup: undefined,
@@ -49,7 +61,8 @@ export const initialState = (session: Session): GameState => ({
 /** Shows `session` without motion and with every dialog closed. */
 const show = (state: GameState, session: Session): GameState => ({
   ...state,
-  ...{ session, ghosts: [], newFrom: session.game.nextId, auto: false, setup: undefined },
+  ...{ session, ghosts: [], slide: undefined, newFrom: session.game.nextId },
+  ...{ auto: false, setup: undefined },
 })
 
 const withSetup = (state: GameState, change: Partial<Setup>): GameState =>
@@ -72,7 +85,8 @@ const slice = createSlice({
       const still = state.auto ? { ...state, auto: false } : state
       const newFrom = state.session.game.nextId
       const played = rules.play(state.session, payload)
-      return played ? { ...still, ...played, newFrom } : still
+      const slide = { from: state.session.game, direction: payload }
+      return played ? { ...still, ...played, slide, newFrom } : still
     },
     undone: (state: GameState): GameState => {
       const session = state.setup ? undefined : rules.undo(state.session)
@@ -90,14 +104,13 @@ const slice = createSlice({
       return { ...show(state, rules.assist(state.session)), auto: true }
     },
     /** The solver's next position, or nothing once the game has ended. */
-    autoPlayed: (
-      state: GameState,
-      { payload }: PayloadAction<{ game: Game | undefined; solver: number }>,
-    ): GameState => {
+    autoPlayed: (state: GameState, { payload }: PayloadAction<SolverStep>): GameState => {
       const speed = state.speed && { ...state.speed, solver: payload.solver }
       if (!payload.game) return { ...state, speed, auto: false }
-      const session = { ...state.session, game: payload.game }
-      return { ...state, speed, session, ghosts: [], newFrom: payload.game.nextId }
+      const { game, direction } = payload
+      const slide = direction && { from: state.session.game, direction }
+      const session = { ...state.session, game }
+      return { ...state, speed, session, slide, ghosts: [], newFrom: game.nextId }
     },
     setupToggled: (state: GameState): GameState => ({
       ...state,

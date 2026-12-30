@@ -4,6 +4,7 @@ import { letter } from '../src/engine/digits.ts'
 import {
   canMove,
   countEmpty,
+  DIRECTIONS,
   largest,
   MAX_EXPONENT,
   MAX_SEED,
@@ -13,6 +14,7 @@ import {
   spawn,
   spawnsOf,
   statusOf,
+  trips,
   turn,
 } from '../src/engine/game.ts'
 import { compact, createMeter, NO_FIGURES, type Meter } from '../src/engine/meter.ts'
@@ -99,6 +101,19 @@ describe('rules', () => {
     const moved = slide(board([1, 1, 0, 0], { nextId: 0xffffffff }), 'left')!
     expect(moved.game.nextId).toBe(1)
   })
+})
+
+test('trips end where the slide puts the tiles', () => {
+  for (const direction of DIRECTIONS) {
+    let game = newGame(30, 5)
+    for (let move = 0; move < 3; move++) game = turn(game, direction)?.game ?? game
+    game = turn(game, 'left')!.game
+    const sums = new Uint32Array(900)
+    const ways = trips(game, direction)
+    for (let at = 0; at < ways.length; at += 3) sums[ways[at + 2]!]! += 2 ** ways[at]!
+    const cells = slide(game, direction)!.game.cells
+    expect(sums).toEqual(Uint32Array.from(cells, (cell) => (cell === 0 ? 0 : 2 ** cell)))
+  }
 })
 
 describe('session', () => {

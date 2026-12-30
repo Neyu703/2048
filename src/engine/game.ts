@@ -158,6 +158,29 @@ export const turn = (game: Game, direction: Direction): Moved | undefined => {
   return { game: { ...spawn(moved.game), moves: game.moves + 1 }, ghosts: moved.ghosts }
 }
 
+/** Exponent, start and end of every tile when the board slides, three numbers each. */
+export const trips = (game: Game, direction: Direction): Uint32Array => {
+  const { side, cells } = game
+  const found = new Uint32Array(cells.length * 3)
+  const [start, line, step] = walk(side, direction)
+  let count = 0
+  for (let index = 0; index < side; index++) {
+    let place = start + index * line - step
+    let open = 0
+    for (let pos = 0, at = start + index * line; pos < side; pos++, at += step) {
+      const exponent = cells[at]!
+      if (exponent === 0) continue
+      const merges = exponent === open && exponent < MAX_EXPONENT
+      if (!merges) place += step
+      open = merges ? 0 : exponent
+      found[count++] = exponent
+      found[count++] = at
+      found[count++] = place
+    }
+  }
+  return found.subarray(0, count)
+}
+
 export const canMove = ({ side, cells }: Pick<Game, 'side' | 'cells'>): boolean => {
   for (let at = 0; at < cells.length; at++) {
     const cell = cells[at]!

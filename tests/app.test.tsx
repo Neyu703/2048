@@ -15,7 +15,8 @@ const context = {
   putImageData: vi.fn(),
   drawImage: vi.fn(),
 }
-let frames: FrameRequestCallback[] = []
+let frames = new Map<number, FrameRequestCallback>()
+let requests = 0
 let calm = false
 let now = 0
 
@@ -23,7 +24,9 @@ let now = 0
 const tick = (count = 1): void => {
   for (let frame = 0; frame < count; frame++) {
     now += 20
-    act(() => frames.splice(0).forEach((callback) => callback(now)))
+    const due = [...frames.values()]
+    frames.clear()
+    act(() => due.forEach((callback) => callback(now)))
   }
 }
 
@@ -36,12 +39,15 @@ const setHidden = (hidden: boolean): void => {
 }
 
 beforeEach(() => {
-  frames = []
+  frames = new Map()
   calm = false
   now = 0
   localStorage.clear()
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
-  vi.stubGlobal('cancelAnimationFrame', () => (frames = []))
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.set(++requests, callback)
+    return requests
+  })
+  vi.stubGlobal('cancelAnimationFrame', (request: number) => frames.delete(request))
   vi.stubGlobal('matchMedia', () => ({ matches: calm }))
   vi.stubGlobal(
     'ImageData',
@@ -248,11 +254,12 @@ describe('dialog', () => {
 })
 
 describe('plain boards', () => {
-  const start = (step: string): void => {
-    open(session(PAIR))
+  const start = (step: string): (() => Session) => {
+    const { state } = open(session(PAIR))
     press('b')
     fireEvent.change(screen.getByRole('slider'), { target: { value: step } })
     fireEvent.submit(screen.getByRole('form'))
+    return () => state().session
   }
 
   test('small tiles are squares', () => {
@@ -266,6 +273,46 @@ describe('plain boards', () => {
     start('1000')
     expect(context.putImageData).toHaveBeenCalled()
     expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 404, 404)
+  })
+
+  /** Where the leftmost tiles of the last picture are, on average. */
+  const middle = (): number => {
+    const tiles = context.fillRect.mock.calls.slice(10_001).map(([x]) => Number(x))
+    context.fillRect.mockClear()
+    return tiles.reduce((sum, x) => sum + x, 0) / tiles.length
+  }
+
+  test('small tiles slide', () => {
+    start('604')
+    context.fillRect.mockClear()
+    press('ArrowLeft')
+    tick()
+    const first = middle()
+    tick()
+    expect(middle()).toBeLessThan(first)
+    tick(7)
+    context.fillRect.mockClear()
+    tick()
+    expect(middle()).toBeLessThan(first)
+    tick()
+    expect(context.fillRect).not.toHaveBeenCalled()
+  })
+
+  test('small tiles jump for people who asked for less motion', () => {
+    calm = true
+    start('604')
+    context.fillRect.mockClear()
+    press('ArrowLeft')
+    expect(context.fillRect).toHaveBeenCalled()
+  })
+
+  test('the solver waits for the slide', () => {
+    const played = start('604')
+    press('p')
+    tick(10)
+    expect(played().game.moves).toBe(1)
+    tick()
+    expect(played().game.moves).toBe(2)
   })
 
   test('nothing is painted without a canvas', () => {
@@ -341,7 +388,10 @@ describe('storage', () => {
     expect(saved()).toBe(1)
     store.dispatch({ type: 'game/autoToggled' })
     const { game } = store.getState().game.session
-    store.dispatch({ type: 'game/autoPlayed', payload: { game: { ...game, moves: 9 }, solver: 1 } })
+    store.dispatch({
+      type: 'game/autoPlayed',
+      payload: { direction: undefined, game: { ...game, moves: 9 }, solver: 1 },
+    })
     expect(saved()).toBe(1)
     setHidden(true)
     expect(saved()).toBe(9)
