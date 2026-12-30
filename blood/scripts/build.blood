@@ -1,4 +1,4 @@
-/// Builds the site into `dist/`. Run from the repository root: `blood run scripts/build.blood`.
+/// Builds the site into `dist/`. Run from `blood/`: `blood run scripts/build.blood`.
 /// Needs `blood pkg lock` (or `fetch`) to have filled the package cache.
 namespace build_site
 
