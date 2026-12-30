@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>2048 in Rust, Blood and React</title>
+<meta name="description" content="The same 2048 three times, to compare how fast Rust, Blood and React play it.">
+<meta property="og:title" content="2048 in Rust, Blood and React">
+<meta property="og:description" content="The same 2048 three times, to compare how fast Rust, Blood and React play it.">
+<meta property="og:image" content="https://neyu703.github.io/2048/rust/icon-512.png">
+<meta name="theme-color" content="#14110f">
+<link rel="icon" href="rust/icon-180.png">
+<style>
+  html, body { height: 100%; margin: 0; background: #14110f; color: #f5ece8; font: 1rem/1.4 system-ui, sans-serif }
+  h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+  /* Three equal parts of the window: beside each other, or stacked on an upright page. */
+  nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; min-height: 100% }
+  a { display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; background: var(--ground); color: inherit; text-align: center; text-decoration: none; transition: background-color 120ms }
+  a:focus-visible { outline: 2px solid; outline-offset: -6px }
+  a:active { background: var(--pressed) }
+  @media (hover: hover) and (pointer: fine) { a:hover { background: var(--hover) } a:active { background: var(--pressed) } }
+  img { width: clamp(6rem, 24vmin, 16rem); height: auto; border-radius: 12%; }
+  strong { display: block; font-size: clamp(1.25rem, 1rem + 1vw, 2rem); line-height: 1.2 }
+  .rust { --ground: #14110f; --hover: #1e1a17; --pressed: #29241f }
+  .blood { --ground: #161011; --hover: #211819; --pressed: #2a1f21 }
+  .react { --ground: #0e1317; --hover: #151c22; --pressed: #1c232a }
+  @media (max-aspect-ratio: 1/1) {
+    nav { grid-auto-flow: row; grid-auto-columns: auto; grid-auto-rows: 1fr }
+    a { grid-auto-flow: column; grid-template-columns: auto 9rem; align-items: center; justify-items: start; gap: 1.5rem; text-align: left }
+  }
+  @media (prefers-reduced-motion: reduce) { a { transition: none } }
+</style>
+<h1>2048 in Rust, Blood and React</h1>
+<nav aria-label="Versions">
+  <a class="rust" href="rust/"><img src="rust/icon-512.png" alt="" width="512" height="512"><span><strong>Rust</strong>WebAssembly</span></a>
+  <a class="blood" href="blood/"><img src="blood/icon-512.png" alt="" width="512" height="512"><span><strong>Blood</strong>WebAssembly</span></a>
+  <a class="react" href="react/"><img src="react/icon-512.png" alt="" width="512" height="512"><span><strong>React</strong>TypeScript</span></a>
+</nav>
+</html>

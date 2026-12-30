@@ -1,0 +1,126 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  BLOOD_VERSION: 0.0.26
+  BLOOD_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+
+# Pages replaces the whole site, so all three versions are built every time.
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust from rust-toolchain.toml
+        run: rustup toolchain install
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: cargo xtask build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site-rust
+          path: rust/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  blood:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the WebAssembly linker
+        run: command -v wasm-ld || { sudo apt-get update && sudo apt-get install -y lld; }
+      - name: Install Blood
+        run: |
+          archive="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - run: blood run scripts/build.blood
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site-blood
+          path: blood/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  react:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: react
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site-react
+          path: react/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: [rust, blood, react]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: site
+      - uses: actions/download-artifact@v8
+        with:
+          path: built
+          pattern: site-*
+      - name: Put the three versions beside each other
+        run: |
+          for version in rust blood react; do mv "built/site-$version" "site/$version"; done
+          chmod -R a+rX site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
