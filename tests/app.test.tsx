@@ -339,8 +339,10 @@ describe('solver and figures', () => {
     tick(20)
     press('u')
     expect(state().session.game.cells).toEqual(session(PAIR).game.cells)
+    expect(state().session.figures).toBe(true)
     press('f')
     expect(state().speed).toBeUndefined()
+    expect(state().session.figures).toBe(false)
   })
 
   test('the solver ends with the game and a swipe takes over', () => {

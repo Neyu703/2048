@@ -22,6 +22,7 @@ export const session = (cells: readonly number[], change: Partial<Game> = {}): S
   game: board(cells, change),
   previous: undefined,
   best: {},
+  figures: false,
 })
 
 export const PAIR = [1, 0, 0, 1, ...Array<number>(12).fill(0)]

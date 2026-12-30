@@ -129,6 +129,7 @@ const slice = createSlice({
     /** Shows the figures with the measured speed of the rules, or hides them. */
     speedToggled: (state: GameState, { payload }: PayloadAction<number>): GameState => ({
       ...state,
+      session: { ...state.session, figures: !state.speed },
       speed: state.speed ? undefined : { engine: payload, solver: undefined, figures: NO_FIGURES },
     }),
     figuresRead: (state: GameState, { payload }: PayloadAction<Figures>): GameState => ({

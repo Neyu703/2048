@@ -1,5 +1,5 @@
 /**
- * The saved-game text: `2;bests;game;previous`. `bests` lists `side:score`, separated by commas.
+ * The saved-game text: `2;bests;game;previous`, plus `;p` while the figures are shown. `bests` lists `side:score`, separated by commas.
  * A game is `side,seed,moves,score,flags,random,cells` with one base 36 digit per cell for the
  * exponent, so that even a million cells fit into the storage. `previous` may be empty.
  * Storage is untrusted, so reading validates it all.
@@ -25,12 +25,11 @@ const encodeGame = (game: Game): string => {
   return [side, seed, moves, score, flags, toBigInt(random), encodeCells(cells)].join(',')
 }
 
-export const encode = ({ game, previous, best }: Session): string => {
+export const encode = ({ game, previous, best, figures }: Session): string => {
   const bests = Object.entries(best).map(([side, score]) => `${side}:${score}`)
   const undoable = previous && Math.max(previous.side, game.side) <= UNDO_SIDE
-  return [VERSION, bests.join(','), encodeGame(game), undoable ? encodeGame(previous) : ''].join(
-    ';',
-  )
+  const parts = [VERSION, bests.join(','), encodeGame(game), undoable ? encodeGame(previous) : '']
+  return [...parts, ...(figures ? ['p'] : [])].join(';')
 }
 
 /** A whole number from `min` to `max`, or `undefined`. */
@@ -98,14 +97,15 @@ const decodeBests = (text: string): Record<number, number> | undefined => {
 /** `undefined` for anything that is not a well-formed save. */
 export const decode = (text: string): Session | undefined => {
   const [version, bests, gameText, previousText, ...rest] = text.split(';')
-  if (version !== VERSION || bests === undefined || rest.length > 0) return undefined
+  const figures = rest.length === 1 && rest[0] === 'p'
+  if (version !== VERSION || bests === undefined || (rest.length > 0 && !figures)) return undefined
   if (gameText === undefined || previousText === undefined) return undefined
   const best = decodeBests(bests)
   const game = decodeGame(gameText, 1)
   if (!best || !game) return undefined
-  if (!previousText) return withBest({ game, previous: undefined, best })
+  if (!previousText) return withBest({ game, previous: undefined, best, figures })
   // Undo restores this game's tiles, so they need ids of their own.
   const previous = decodeGame(previousText, game.nextId)
   if (!previous) return undefined
-  return withBest({ game: { ...game, nextId: previous.nextId }, previous, best })
+  return withBest({ game: { ...game, nextId: previous.nextId }, previous, best, figures })
 }

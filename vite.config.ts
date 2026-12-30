@@ -10,8 +10,8 @@ const offline = (): Plugin => ({
   apply: 'build',
   enforce: 'post',
   generateBundle(_, bundle) {
-    // iOS stores the splash screen itself.
-    const still = readdirSync('public').filter((name) => !name.startsWith('splash'))
+    // iOS stores the splash screen itself, and diagnostics need no place offline.
+    const still = readdirSync('public').filter((name) => !/^(splash|log)/.test(name))
     const built = Object.keys(bundle).filter((name) => name !== 'index.html')
     const template = readFileSync('sw.template.js', 'utf8')
     const hash = createHash('sha256').update(template)

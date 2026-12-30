@@ -33,6 +33,9 @@ on this device, or the time per move once the solver plays. The display caps the
 last two say more about speed. While the
 figures are shown the game draws continuously, which costs battery.
 
+The dialog for size and seed names the running build. Add `?log` to the address to get a button that
+shares a short diagnostics report (or copies it).
+
 On an iPhone, open the link in Safari and choose "Add to Home Screen". The game then starts
 full screen and works offline. New versions load by themselves while the app is in the background
 or before the first move.

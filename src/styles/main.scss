@@ -549,6 +549,19 @@ input {
   font-weight: 500;
 }
 
+.setup__build {
+  // Outside of the grid, so that the controls stay in the middle.
+  position: absolute;
+  top: calc(50% + 118px);
+  width: 100%;
+  margin: 0;
+  color: $text-muted;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 12px;
+  text-align: center;
+}
+
 .setup__row {
   display: grid;
   grid-template: 48px / 1fr 1fr;

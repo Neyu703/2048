@@ -25,6 +25,7 @@ import { assist, bestOf, newSession, play, restart, undo, withBest } from '../sr
 import { createSolver } from '../src/engine/solver.ts'
 import { sideAt, stepOf } from '../src/size.ts'
 import { TILES, tileColours } from '../src/theme.ts'
+import { buildOf } from '../src/version.ts'
 import { board, PAIR, session, STUCK } from './helpers.ts'
 
 const MASK = (1n << 64n) - 1n
@@ -298,4 +299,17 @@ describe('look', () => {
     for (const side of [3, 4, 5, 8, 10, 20, 100, 1000]) expect(sideAt(stepOf(side))).toBe(side)
     expect([sideAt(0), sideAt(1000)]).toEqual([3, 1000])
   })
+})
+
+test('the build is the hash in the name of the script', () => {
+  expect(buildOf('https://example.org/react-2048/assets/index-B_5m-QAx.js')).toBe('B_5m-QAx')
+  expect(buildOf('http://localhost/src/version.ts')).toBe('dev')
+})
+
+test('a save remembers whether the figures were shown', () => {
+  const text = encode({ ...session(PAIR), figures: true })
+  expect(text.endsWith(';p')).toBe(true)
+  expect(decode(text)?.figures).toBe(true)
+  expect(decode(text.slice(0, -2))?.figures).toBe(false)
+  expect(decode(`${text};p`)).toBeUndefined()
 })

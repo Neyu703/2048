@@ -4,6 +4,7 @@ import { sideAt, sizeLabel, SLIDER_STEPS, stepOf } from '../size.ts'
 import { cancelled, seedTyped, sideChosen, started, type Setup } from '../store/game.ts'
 import { useAppDispatch, useAppSelector } from '../store/store.ts'
 import { variables } from '../theme.ts'
+import { BUILD } from '../version.ts'
 import { Button } from './Button.tsx'
 
 /** Size and seed of the next game; it covers the board. */
@@ -90,6 +91,7 @@ export const SetupDialog = ({ side, seed }: Setup) => {
           Cancel
         </Button>
       </div>
+      <p className="setup__build">Build {BUILD}</p>
     </form>
   )
 }

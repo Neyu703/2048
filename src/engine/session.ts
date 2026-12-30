@@ -18,6 +18,8 @@ export type Session = Readonly<{
   previous: Game | undefined
   /** Best score by side length. */
   best: Readonly<Record<number, number>>
+  /** The performance figures are shown. */
+  figures: boolean
 }>
 
 export type Played = Readonly<{ session: Session; ghosts: readonly Ghost[] }>
@@ -26,6 +28,7 @@ export const newSession = (seed: number): Session => ({
   game: newGame(SIDE, seed),
   previous: undefined,
   best: {},
+  figures: false,
 })
 
 /** The best score on boards of the current size. */
