@@ -1,0 +1,147 @@
+/// The home screen icon and the start screen, rasterised from the game's own digits and written as PNG.
+/// The site build runs `blood run blood2048.icon.main`.
+namespace blood2048.icon
+
+const SIZES: [u32; 2] = [180, 512]
+
+/// Distance from (`px`, `py`) to the segment `s`.
+fn distance(s: blood2048.Segment, px: f32, py: f32) -> f32 {
+    let dx = s.x2 - s.x1
+    let dy = s.y2 - s.y1
+    let length = dx * dx + dy * dy
+    let along: f32 = if length > 0.0 { ((px - s.x1) * dx + (py - s.y1) * dy) / length } else { 0.0 }
+    let t = std.num.clamp<f32>(along, 0.0, 1.0)
+    let ex = px - s.x1 - t * dx
+    let ey = py - s.y1 - t * dy
+    (ex * ex + ey * ey).sqrt()
+}
+
+/// The game's title in the middle of a page of `width` by `height`, at the size the game shows it.
+fn wordmark(width: f32, height: f32) -> (Vec<blood2048.Segment>, f32) {
+    let unit = width / 60.0
+    let l = blood2048.Lettering { ux: unit, uy: unit * 7.0 / 6.6, stroke: unit * 7.0 / 6.0 }
+    let left = (width - blood2048.lettering_width("2048", l)) * 0.5
+    let top = (height - blood2048.lettering_height(l)) * 0.5
+    let out: Vec<blood2048.Segment> = []
+    for s in blood2048.segments("2048", l) {
+        out.push(blood2048.Segment { x1: s.x1 + left, y1: s.y1 + top, x2: s.x2 + left, y2: s.y2 + top })
+    }
+    (move out, l.stroke)
+}
+
+/// "20" above "48", as four tiles of a board would read.
+fn strokes(size: f32) -> (Vec<blood2048.Segment>, f32) {
+    let unit = size / 17.0
+    let l = blood2048.Lettering { ux: unit, uy: unit * 0.9, stroke: unit * 1.25 }
+    let left = (size - blood2048.lettering_width("20", l)) * 0.5
+    let height = blood2048.lettering_height(l)
+    let top = (size - 2.0 * height - unit) * 0.5
+    let out: Vec<blood2048.Segment> = []
+    for s in blood2048.segments("20", l) {
+        out.push(blood2048.Segment { x1: s.x1 + left, y1: s.y1 + top, x2: s.x2 + left, y2: s.y2 + top })
+    }
+    let below = top + height + unit
+    for s in blood2048.segments("48", l) {
+        out.push(blood2048.Segment { x1: s.x1 + left, y1: s.y1 + below, x2: s.x2 + left, y2: s.y2 + below })
+    }
+    (move out, l.stroke)
+}
+
+fn blend(under: u32, over: u32, amount: f32, shift: u32) -> u8 {
+    let a = ((under >> shift) & 255).to_f32()
+    let b = ((over >> shift) & 255).to_f32()
+    (a + (b - a) * amount + 0.5).to_u8()
+}
+
+/// Raw PNG scanlines of `width` by `height`: a filter byte, then RGB per pixel.
+fn scanlines(width: u32, height: u32, lines: Vec<blood2048.Segment>, stroke: f32, under: u32, over: u32) -> Vec<u8> {
+    // Nothing is drawn outside of these bounds, which spares most of the work on a large page.
+    let left: f32 = width.to_f32()
+    let right: f32 = 0.0
+    let top: f32 = height.to_f32()
+    let bottom: f32 = 0.0
+    for s in lines {
+        left = std.num.min<f32>(left, std.num.min<f32>(s.x1, s.x2) - stroke)
+        right = std.num.max<f32>(right, std.num.max<f32>(s.x1, s.x2) + stroke)
+        top = std.num.min<f32>(top, std.num.min<f32>(s.y1, s.y2) - stroke)
+        bottom = std.num.max<f32>(bottom, std.num.max<f32>(s.y1, s.y2) + stroke)
+    }
+    let out = Vec.with_capacity<u8>((height * (width * 3 + 1)).to_u64())
+    for y in 0..height {
+        out.push(0)
+        for x in 0..width {
+            let px = x.to_f32() + 0.5
+            let py = y.to_f32() + 0.5
+            let ink: f32 = 0.0
+            if px > left && px < right && py > top && py < bottom {
+                let nearest: f32 = width.to_f32()
+                for s in lines { nearest = std.num.min<f32>(nearest, distance(s, px, py)) }
+                ink = std.num.clamp<f32>(stroke * 0.5 + 0.5 - nearest, 0.0, 1.0)
+            }
+            for shift in [16u32, 8, 0] { out.push(blend(under, over, ink, shift)) }
+        }
+    }
+    out
+}
+
+/// The scanlines of the icon. Coloured digits on a dark ground: iOS replaces the ground in dark
+/// mode and keeps the digits.
+pub fn pixels(size: u32) -> Vec<u8> {
+    let (lines, stroke) = strokes(size.to_f32())
+    scanlines(size, size, lines, stroke, blood2048.STAGE, blood2048.ACCENT_HOVER)
+}
+
+fn chunk(mut png: std.bytes.Bytes, kind: str, data: [u8]) {
+    let body = std.bytes.Bytes.new()
+    body.push_str(kind)
+    body.push_bytes(data)
+    png.push_u32_be(data.len().to_u32())
+    png.push_bytes(body.view_of())
+    png.push_u32_be(std.hash.crc32(body.view_of()))
+}
+
+/// A square RGB PNG of the icon.
+pub fn png(size: u32) -> Vec<u8> { encode(size, size, pixels(size)) }
+
+/// What an iPhone shows while the home screen app starts.
+pub fn splash(width: u32, height: u32) -> Vec<u8> {
+    let (lines, stroke) = wordmark(width.to_f32(), height.to_f32())
+    encode(width, height, scanlines(width, height, lines, stroke, blood2048.STAGE, blood2048.ACCENT_HOVER))
+}
+
+fn encode(width: u32, height: u32, raw: Vec<u8>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([137u8, 80, 78, 71, 13, 10, 26, 10])
+    let header = std.bytes.Bytes.new()
+    header.push_u32_be(width)
+    header.push_u32_be(height)
+    // 8 bits per channel, truecolour, default compression, filtering and interlacing.
+    header.push_bytes([8u8, 2, 0, 0, 0])
+    chunk(mut out, "IHDR", header.view_of())
+    let packed: Vec<u8> = []
+    let _ = std.compress.deflate.deflate_zlib_level_into(raw, 9, mut packed)
+    chunk(mut out, "IDAT", packed)
+    chunk(mut out, "IEND", [])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn write_all(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for size in SIZES {
+        std.sys.Fs.write("$folder/icon-$size.png", png(size))?
+    }
+    std.sys.Fs.write("$folder/splash-1284x2778.png", splash(1284, 2778))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            write_all("dist")?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("could not write the icons")
+                1u8
+            }
+        }
+    }
+}

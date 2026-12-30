@@ -1,0 +1,66 @@
+/// Runs without a screen, for measuring how fast rules and solver are and for comparing runs
+/// between implementations: `blood run --release blood2048.playout.main -- [SIDE] [SEED] [MOVES]`.
+namespace blood2048.playout
+
+/// Plays `moves` random moves, starting a new game whenever one ends, and returns a checksum.
+pub fn random_games(seed: u64, moves: u64) -> u64 {
+    let choice = seed
+    let game = blood2048.Game.new(blood2048.SIDE, seed, 1)
+    let ghosts: Vec<blood2048.Ghost> = []
+    let checksum: u64 = 0
+    let played: u64 = 0
+    while played < moves {
+        choice = blood2048.mix(choice)
+        let first = choice % 4
+        let moved = for turn in 0u64..4 {
+            if game.turn(blood2048.DIRS[(first + turn) % 4], mut ghosts) { break true }
+        } else {
+            false
+        }
+        if moved {
+            played += 1
+        } else {
+            checksum = blood2048.mix(checksum ^ game.score)
+            game = blood2048.Game.new(blood2048.SIDE, choice % blood2048.MAX_SEED, 1)
+        }
+    }
+    blood2048.mix(checksum ^ game.score ^ game.rng)
+}
+
+/// Lets the solver play a game from `seed` for at most `moves` moves.
+pub fn solve(side: u64, seed: u64, moves: u64) -> blood2048.Game {
+    let solver = blood2048.Solver.new()
+    let game = blood2048.Game.new(side, seed, 1)
+    let ghosts: Vec<blood2048.Ghost> = []
+    while game.moves < moves {
+        let .Some(dir) = solver.best(game) else { break }
+        let _ = game.turn(dir, mut ghosts)
+    }
+    game
+}
+
+/// One number for the whole position, to compare runs between implementations.
+pub fn fingerprint(game: blood2048.Game) -> u64 {
+    let hash: u64 = 0
+    for tile in game.cells { hash = blood2048.mix(hash ^ tile.exponent()) }
+    blood2048.mix(hash ^ game.score ^ game.rng)
+}
+
+fn number(args: Vec<str>, at: u64, default: u64) -> u64 {
+    if at >= args.len() { return default }
+    std.num.parse_u64(args[at]) ?? default
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let side = std.num.clamp<u64>(number(args, 0, blood2048.SIDE), blood2048.MIN_SIDE, blood2048.MAX_SIDE)
+        let seed = number(args, 1, 42)
+        let start = std.perf.now_ns()
+        let game = solve(side, seed, number(args, 2, 2000))
+        let us = (std.perf.now_ns() - start) / 1000
+        let each = us / std.num.max<u64>(game.moves, 1)
+        std.sys.Stdio.eprintln("side $side seed $seed moves ${game.moves} score ${game.score} largest ${game.largest()} fingerprint ${fingerprint(game)} us/move $each")
+        0u8
+    }
+}

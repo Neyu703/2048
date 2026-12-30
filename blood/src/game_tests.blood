@@ -1,0 +1,238 @@
+namespace blood2048
+
+/// A board from 16 values, numbered from id 1.
+priv fn board_of(values: [u32; 16]) -> Game {
+    let g = Game { cells: blank_cells(4), rng: 1 }
+    for i in 0..16 {
+        if values[i] == 0 { continue }
+        g.cells[i] = Tile { id: g.next_id, value: values[i] }
+        g.next_id += 1
+    }
+    g
+}
+
+priv fn blank_cells(side: u64) -> Vec<Tile> { Vec.filled<Tile>(side * side, Tile {}) }
+
+priv fn slid(mut g: Game, dir: Dir) -> bool {
+    let ghosts: Vec<Ghost> = []
+    g.slide(dir, mut ghosts)
+}
+
+priv fn row(a: u32, b: u32, c: u32, d: u32) -> Game {
+    board_of([a, b, c, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+}
+
+priv fn assert_first_row(g: Game, a: u32, b: u32, c: u32, d: u32) {
+    assert g.cells[0].value == a
+    assert g.cells[1].value == b
+    assert g.cells[2].value == c
+    assert g.cells[3].value == d
+}
+
+/// A reproducible board with about a third of the cells empty.
+priv fn random_board(seed: u64) -> Game {
+    let values = [0u32; 16]
+    let state = seed
+    for i in 0..16 {
+        state = mix(state)
+        let exponent = (state % 6).to_u32()
+        if state % 3 != 0 { values[i] = 2u32 << (exponent % 4) }
+    }
+    board_of(values)
+}
+
+priv fn total(g: Game) -> u64 {
+    let sum: u64 = 0
+    for i in 0..16 { sum += g.cells[i].value.to_u64() }
+    sum
+}
+
+/// Clockwise quarter turn.
+priv fn rotate(g: Game) -> Game {
+    let cells = blank_cells(4)
+    for i in 0..16 {
+        let r = i / SIDE
+        let c = i % SIDE
+        cells[c * SIDE + (SIDE - 1 - r)] = g.cells[i]
+    }
+    Game { cells, ..g.clone() }
+}
+
+priv fn turned(dir: Dir) -> Dir {
+    match dir {
+        Dir.Up => .Right
+        Dir.Right => .Down
+        Dir.Down => .Left
+        Dir.Left => .Up
+    }
+}
+
+priv fn direction(n: u64) -> Dir {
+    match n % 4 {
+        0 => .Up
+        1 => .Down
+        2 => .Left
+        _ => .Right
+    }
+}
+
+test "tiles slide to the edge" {
+    let g = row(0, 2, 0, 4)
+    let ghosts: Vec<Ghost> = []
+    assert g.slide(.Left, mut ghosts)
+    assert ghosts.is_empty()
+    assert_first_row(g, 2, 4, 0, 0)
+    assert g.cells[0].id == 1
+}
+
+test "a tile merges only once per move" {
+    let g = row(2, 2, 2, 2)
+    let ghosts: Vec<Ghost> = []
+    assert g.slide(.Left, mut ghosts)
+    assert_first_row(g, 4, 4, 0, 0)
+    assert ghosts.len() == 4
+    assert g.score == 8
+    let h = row(4, 4, 8, 0)
+    let _ = slid(mut h, .Left)
+    assert_first_row(h, 8, 8, 0, 0)
+}
+
+test "the pair nearest the target edge merges first" {
+    let g = row(2, 2, 2, 0)
+    let _ = slid(mut g, .Right)
+    assert_first_row(g, 0, 0, 2, 4)
+}
+
+test "a move that changes nothing does not spawn" {
+    let g = row(2, 4, 8, 16)
+    let ghosts: Vec<Ghost> = []
+    assert !g.turn(.Left, mut ghosts)
+    assert g.count_empty() == 12
+    assert g.moves == 0 && g.rng == 1
+}
+
+test "vertical moves use the columns" {
+    let g = board_of([2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0])
+    let _ = slid(mut g, .Down)
+    assert g.cells[12].value == 4
+    assert g.cells[8].value == 4
+    let _ = slid(mut g, .Up)
+    assert g.cells[0].value == 8
+}
+
+test "tiles at the limit no longer merge" {
+    let g = row(MAX_VALUE, MAX_VALUE, 0, 0)
+    assert !slid(mut g, .Left)
+}
+
+test "reaching 2048 wins until the player keeps going" {
+    let g = row(1024, 1024, 0, 0)
+    let _ = slid(mut g, .Left)
+    assert g.won
+    assert g.status() == .Won
+    g.keep_going = true
+    assert g.status() == .Playing
+}
+
+test "game over needs a full board without neighbours" {
+    let stuck = board_of([2, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 4, 4, 2, 4, 2])
+    assert !stuck.can_move()
+    assert stuck.status() == .Over
+    let across = board_of([2, 2, 4, 8, 4, 8, 2, 4, 2, 4, 8, 2, 4, 2, 4, 8])
+    assert across.can_move()
+    let down = board_of([2, 4, 2, 4, 2, 8, 4, 2, 4, 2, 8, 4, 8, 4, 2, 8])
+    assert down.can_move()
+    assert row(2, 0, 0, 0).can_move()
+    assert !board_of([MAX_VALUE; 16]).can_move()
+}
+
+test "spawning fills one empty cell with 2 or 4, mostly 2" {
+    let fours: u64 = 0
+    for seed in 0..1000u64 {
+        let g = Game { cells: blank_cells(4), rng: seed }
+        g.spawn()
+        assert g.count_empty() == 15
+        assert total(g) == 2 || total(g) == 4
+        if total(g) == 4 { fours += 1 }
+    }
+    assert fours > 60 && fours < 140
+    let full = board_of([2, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 4, 4, 2, 4, 2])
+    let next = full.next_id
+    full.spawn()
+    assert full.next_id == next
+}
+
+test "large boards get more new tiles" {
+    let sides: [u64; 5] = [3, 4, 5, 8, 100]
+    let spawns: [u64; 5] = [1, 1, 1, 4, 625]
+    for i in 0..5u64 {
+        let g = Game.new(sides[i], 1, 1)
+        assert g.spawns() == spawns[i]
+        assert g.count_empty() == sides[i] * sides[i] - 2 * spawns[i]
+    }
+}
+
+test "the same seed gives the same game" {
+    let a = Game.new(4, 42, 1)
+    let b = Game.new(4, 42, 1)
+    let ghosts: Vec<Ghost> = []
+    for turn in 0..50u64 {
+        assert a.turn(direction(mix(turn)), mut ghosts) == b.turn(direction(mix(turn)), mut ghosts)
+    }
+    assert a.moves > 20 && a.moves == b.moves
+    for i in 0..16u64 { assert a.cells[i] == b.cells[i] }
+    assert Game.new(4, 43, 1).rng != Game.new(4, 42, 1).rng
+    for chance in 0..1000u64 { assert short_seed(chance) >= 1 && short_seed(chance) <= MAX_SEED }
+}
+
+test "tile numbers start again after the last one" {
+    let g = Game.new(4, 1, std.u32.MAX)
+    assert g.next_id == 2
+}
+
+test "trips end where the slide puts the tiles" {
+    for seed in 0..100u64 {
+        let g = Game.new(30, seed + 1, 1)
+        let ghosts: Vec<Ghost> = []
+        for turn in 0..4u64 { let _ = g.turn(direction(mix(seed + turn)), mut ghosts) }
+        let trips: Vec<Trip> = []
+        g.trips(direction(seed), mut trips)
+        let sums = Vec.filled<u32>(900, 0)
+        for trip in trips { sums[trip.to.to_u64()] += value_of(trip.exponent.to_u64()) }
+        let _ = slid(mut g, direction(seed))
+        for i in 0..900u64 { assert sums[i] == g.cells[i].value }
+    }
+}
+
+test "property: a move keeps the tile sum and merges each tile at most once" {
+    for seed in 0..300u64 {
+        let before = random_board(seed)
+        let g = before.clone()
+        let ghosts: Vec<Ghost> = []
+        let _ = g.slide(direction(seed / 7), mut ghosts)
+        assert total(g) == total(before)
+        assert g.count_empty() == before.count_empty() + ghosts.len() / 2
+        for i in 0..ghosts.len() {
+            let ghost = ghosts[i]
+            // Consumed tiles existed before the move, so none is a product of it.
+            assert ghost.tile.id < before.next_id
+            assert g.cells[ghost.to].value == ghost.tile.value * 2
+            assert g.cells[ghost.to].id >= before.next_id
+            for j in 0..i { assert ghosts[j].tile.id != ghost.tile.id }
+        }
+    }
+}
+
+test "property: moving is symmetric under rotation" {
+    for seed in 0..300u64 {
+        let dir = direction(seed)
+        let straight = random_board(seed)
+        let rotated = rotate(straight)
+        let a = slid(mut straight, dir)
+        let b = slid(mut rotated, turned(dir))
+        assert a == b
+        assert straight.score == rotated.score
+        let expected = rotate(straight)
+        for i in 0..16 { assert rotated.cells[i].value == expected.cells[i].value }
+    }
+}

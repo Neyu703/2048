@@ -1,0 +1,62 @@
+namespace blood2048
+
+priv fn image(s: Session, pixels: u64, now_ns: u64) -> (Crowd, Vec<u32>) {
+    let c = Crowd {}
+    assert c.fit(s.game.side, pixels)
+    assert !c.fit(s.game.side, pixels)
+    let out = Vec.filled<u32>(c.width() * c.width(), 0)
+    assert c.paint(s, now_ns, mut out)
+    (move c, move out)
+}
+
+priv fn crowd_of(side: u64) -> Session {
+    let s = Session.blank()
+    s.game = Game { side, cells: Vec.filled<Tile>(side * side, Tile {}) }
+    s.game.cells[side + 3] = Tile { id: 1, value: 2048 }
+    s.started = true
+    s.crowded = true
+    s
+}
+
+test "cells with room keep a gap, tiny ones do not" {
+    let s = crowd_of(100)
+    let (c, out) = image(s, 1212, 0)
+    assert c.cell == 12 && c.tile == 11
+    let gold = opaque(tile_colours(2048).fill)
+    assert out[12 * 1200 + 36] == gold && out[(12 + 10) * 1200 + 36 + 10] == gold
+    assert out[12 * 1200 + 36 + 11] == opaque(PANEL)
+    assert out[0] == opaque(EMPTY_CELL)
+    let (tiny, dots) = image(crowd_of(1000), 1212, 0)
+    assert tiny.cell == 1 && tiny.tile == 1 && dots.len() == 1_000_000
+    assert dots[1003] == gold && dots[1004] == opaque(EMPTY_CELL)
+    assert opaque(0x112233) == 0xff332211
+}
+
+priv fn column(out: Vec<u32>) -> u64 {
+    loop (x: u64 = 0) {
+        if out[12 * 1200 + x] == 0xff42b9f5 { break x }
+        continue(x + 1)
+    }
+}
+
+test "a tile slides across the image" {
+    let s = crowd_of(100)
+    let _ = s.apply(.Move(.Right))
+    s.tick(0)
+    let gold = opaque(tile_colours(2048).fill)
+    assert gold == 0xff42b9f5
+    let (_, start) = image(s, 1212, 0)
+    let (_, middle) = image(s, 1212, 60_000_000)
+    let (_, end) = image(s, 1212, 180_000_000)
+    assert column(start) == 36
+    assert column(middle) > 700 && column(middle) < 900
+    assert column(end) == 1188
+}
+
+test "an image of the wrong size is refused" {
+    let s = crowd_of(50)
+    let c = Crowd {}
+    let _ = c.fit(50, 500)
+    let small = Vec.filled<u32>(10, 0)
+    assert !c.paint(s, 0, mut small)
+}

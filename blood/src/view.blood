@@ -1,0 +1,380 @@
+/// The whole interface. `draw` only reads the session; `on` applies messages.
+namespace blood2048
+
+const SLIDE_MS: i64 = 120
+/// Diameter of the slider's handle; the page gives the real one the same size.
+const HANDLE: f32 = 28.0
+
+pub fn on(mut s: Session, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if s.apply(msg) {
+        cmds.after(std.time.millis(SLIDE_MS), Msg.Settle(s.turn))
+    }
+    cmds
+}
+
+/// A layer of its own whose content starts at the corner of `r` and has its size.
+fn spot(r: Rect) -> ui.Box {
+    let pad = ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }
+    ui.Box { w: .Fixed { pt: r.x + r.w }, h: .Fixed { pt: r.y + r.h }, pad }
+}
+
+/// Like `spot`, with the content centred.
+fn centred(r: Rect) -> ui.Box { ui.Box { align: .Center, justify: .Center, ..spot(r) } }
+
+fn wide(r: Rect) -> ui.Sizing { .Fixed { pt: r.w } }
+fn high(r: Rect) -> ui.Sizing { .Fixed { pt: r.h } }
+
+pub fn draw(s: Session, mut v: ui.View<Msg>) {
+    bind_keys(mut v)
+    let l = layout(v.width(), v.height(), s.game.side)
+    // No stage quad: the page already has this colour, and filling the screen costs every frame.
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { v =>
+        v.on_drag({ e => swipe_message(e, s.swiped) })
+        title(mut v, s, l)
+        score_box(mut v, "score", "Score", s.game.score, l.score)
+        score_box(mut v, "best", "Best", s.best(), l.best)
+        board(mut v, s, l)
+        actions(mut v, s, l)
+        note(mut v, s, l)
+        // The solver and small tiles need every frame, and the figures measure them.
+        if s.perf_shown || s.auto || s.crossing() { heartbeat(mut v) }
+    }
+}
+
+/// One invisible drifting stroke: the host keeps drawing frames for as long as it is declared,
+/// without building the view again.
+fn heartbeat(mut v: ui.View<Msg>) {
+    v.canvas("heartbeat", ui.Size { w: 1.0, h: 1.0 }) { c, _ =>
+        let drift: ui.canvas.Drift = .Breathe { period_ns: 1_000_000_000, low: 0.5 }
+        let style = ui.canvas.StrokeStyle { width: 1.0, ink: paint(STAGE), drift }
+        c.line(ui.canvas.Pt.new(0.0, 0.5), ui.canvas.Pt.new(1.0, 0.5), style)
+    }
+}
+
+/// A tap on the title shows the figures; a swipe that starts there still moves.
+fn title_message(e: ui.DragEvent, swiped: bool) -> Option<Msg> {
+    if e.kind is .End && !swiped && swipe(e.x - e.start_x, e.y - e.start_y).is_none() {
+        return .Some(.TogglePerf)
+    }
+    swipe_message(e, swiped)
+}
+
+/// The wordmark with a button over it, at least a fingertip high.
+fn title(mut v: ui.View<Msg>, s: Session, l: Layout) {
+    // The four digits are 3.4 times as wide as high.
+    let height = std.num.min<f32>(l.title.h * 0.86, l.title.w / 3.4)
+    let lettering = Lettering { ux: height / 7.0, uy: height / 6.6, stroke: height / 6.0 }
+    let size = ui.Size { w: lettering_width("2048", lettering), h: lettering_height(lettering) }
+    let h = std.num.max<f32>(l.title.h, TOUCH)
+    let target = Rect { x: l.title.middle_x() - size.w / 2.0, y: l.title.middle_y() - h / 2.0, w: size.w, h }
+    v.col("wordmark", centred(target)) { v =>
+        v.canvas("digits", size) { c, _ => paint_digits(mut c, "2048", lettering, paint(ACCENT_HOVER)) }
+    }
+    v.col("title", spot(target)) { v =>
+        let id = v.scope_id().child("figures")
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 8.0, focus_for: id })
+        v.button_box("figures", "", wide(target), high(target), st, .TogglePerf)
+        v.describe_label("2048. Performance figures")
+        v.on_drag({ e => title_message(e, s.swiped) })
+    }
+}
+
+/// Moves as soon as the gesture is long enough, without waiting for the finger to lift.
+fn swipe_message(e: ui.DragEvent, swiped: bool) -> Option<Msg> {
+    if e.kind is .Start { return .Some(.Touch) }
+    if swiped || e.kind is .Cancel { return .None }
+    if swipe(e.x - e.start_x, e.y - e.start_y) is .Some(dir) {
+        .Some(.Swipe(dir))
+    } else {
+        .None
+    }
+}
+
+/// Binds a letter in both cases; the host turns the arrow keys into WASD.
+fn bind_letter(mut v: ui.View<Msg>, lower: u32, msg: Msg) {
+    let upper = lower - 32
+    v.key(.Char { ch: lower }, ui.Mods {}, msg)
+    v.key(.Char { ch: upper }, ui.Mods {}, msg)
+    v.key(.Char { ch: upper }, ui.Mods { shift: true }, msg)
+}
+
+fn bind_keys(mut v: ui.View<Msg>) {
+    bind_letter(mut v, 'w', .Move(.Up))
+    bind_letter(mut v, 'a', .Move(.Left))
+    bind_letter(mut v, 's', .Move(.Down))
+    bind_letter(mut v, 'd', .Move(.Right))
+    bind_letter(mut v, 'r', .NewGame)
+    bind_letter(mut v, 'u', .Undo)
+    bind_letter(mut v, 'p', .ToggleAuto)
+    bind_letter(mut v, 'b', .ToggleSetup)
+    bind_letter(mut v, 'f', .TogglePerf)
+    v.key(.Escape, ui.Mods {}, .Cancel)
+    v.key(.Enter, ui.Mods {}, .Start)
+}
+
+fn text(mut v: ui.View<Msg>, key: str, content: str, size: f32, face: u8, ink: u32) {
+    let st = v.style(ui.Style { font: ui.Font.aligned(size, face, .Center), color: .Some(paint(ink)) })
+    v.text_box(key, content, .Fill, .Hug, st)
+}
+
+fn score_box(mut v: ui.View<Msg>, key: str, label: str, value: u64, at: Rect) {
+    v.col(key, spot(at)) { v =>
+        let st = v.style(ui.Style { bg: .Some(paint(PANEL)), radius: 8.0 })
+        v.col("face", ui.Box { style: st, w: wide(at), h: high(at), align: .Center, justify: .Center, gap: 2.0 }) { v =>
+            text(mut v, "label", label, std.num.clamp<f32>(at.h * 0.2, 13.0, 15.0), ui.FACE_MEDIUM, TEXT_MUTED)
+            let digits = "$value"
+            let size = std.num.min<f32>(at.h * 0.375, (at.w - 12.0) / (0.68 * digits.len().to_f32()))
+            text(mut v, "value", digits, size, ui.FACE_BOLD, TEXT)
+        }
+    }
+}
+
+/// Below the buttons: the figures when asked for, else the hint until the first move.
+fn note(mut v: ui.View<Msg>, s: Session, l: Layout) {
+    if s.perf_shown {
+        let shown = figures(s.readout)
+        let rows = shown.len() / l.columns
+        let w = l.note.w / l.columns.to_f32()
+        let h = l.note.h / rows.to_f32()
+        for i in 0..shown.len() {
+            let x = l.note.x + (i % l.columns).to_f32() * w
+            let y = l.note.y + (i / l.columns).to_f32() * h
+            v.col_at("figure", i, centred(Rect { x, y, w, h })) { v =>
+                text(mut v, "label", shown[i].label, 12.0, ui.FACE_MEDIUM, TEXT_MUTED)
+                text(mut v, "value", shown[i].value, 14.0, ui.FACE_SEMIBOLD, TEXT)
+            }
+        }
+        return
+    }
+    let first = s.game.score == 0 && s.previous.is_none() && s.setup.is_none()
+    if first && !l.landscape && s.game.status() == .Playing {
+        v.col("hint", centred(l.note)) { v =>
+            text(mut v, "text", "Swipe to move", 15.0, ui.FACE_MEDIUM, TEXT_MUTED)
+        }
+    }
+}
+
+@derive(Copy)
+struct Face {
+    fill: u32
+    hover: u32
+    pressed: u32
+}
+
+fn quiet_face() -> Face { Face { fill: PANEL, hover: PANEL_HOVER, pressed: PANEL_PRESSED } }
+/// On the dark overlay the quiet button needs a lighter fill to stand out.
+fn solid_face() -> Face { Face { fill: PANEL_HOVER, hover: PANEL_PRESSED, pressed: PANEL } }
+fn loud_face() -> Face { Face { fill: ACCENT, hover: ACCENT_HOVER, pressed: ACCENT_PRESSED } }
+
+fn count_chars(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+/// A button that a screen reader calls `name`; disabled ones keep their place but send nothing.
+fn button(mut v: ui.View<Msg>, key: str, label: str, name: str, at: Rect, face: Face, enabled: bool, msg: Msg) {
+    // Four buttons share a row, so long labels have to shrink on narrow phones.
+    let size = std.num.min<f32>(std.num.clamp<f32>(at.h * 0.25, 16.0, 18.0), (at.w - 8.0) / (0.62 * count_chars(label).to_f32()))
+    v.col(key, spot(at)) { v =>
+        if enabled {
+            let id = v.scope_id().child("press")
+            let st = v.style(ui.Style {
+                font: ui.Font.aligned(size, ui.FACE_SEMIBOLD, .Center)
+                bg: .Some(paint(face.fill))
+                hover_bg: .Some(paint(face.hover))
+                pressed_bg: .Some(paint(face.pressed))
+                color: .Some(paint(LIGHT_INK))
+                radius: 8.0
+                focus_for: id
+            })
+            v.button_box("press", label, wide(at), high(at), st, msg)
+            v.describe_label(name)
+        } else {
+            // Opaque and hollow: nothing behind may shine through.
+            let st = v.style(ui.Style { bg: .Some(paint(STAGE)), border_w: 2.0, border: .Some(paint(face.fill)), radius: 8.0 })
+            v.col("off", ui.Box { style: st, w: wide(at), h: high(at), justify: .Center }) { v =>
+                v.describe(ui.DISABLED, "")
+                text(mut v, "label", label, size, ui.FACE_SEMIBOLD, DISABLED_INK)
+            }
+        }
+    }
+}
+
+fn new_button(mut v: ui.View<Msg>, at: Rect, face: Face) {
+    button(mut v, "new", "New", "New game", at, face, true, .NewGame)
+}
+
+fn undo_button(mut v: ui.View<Msg>, s: Session, at: Rect, face: Face) {
+    button(mut v, "undo", "Undo", "Undo", at, face, s.previous.is_some(), .Undo)
+}
+
+fn size_label(side: u64) -> str { "$side × $side" }
+
+/// The buttons beside or below the board. End screen and dialog bring their own.
+fn actions(mut v: ui.View<Msg>, s: Session, l: Layout) {
+    if s.setup.is_some() { return }
+    let status = s.game.status()
+    if status == .Playing {
+        new_button(mut v, l.actions[0], quiet_face())
+        undo_button(mut v, s, l.actions[1], quiet_face())
+    }
+    if status != .Over {
+        let face = if s.auto { loud_face() } else { quiet_face() }
+        button(mut v, "auto", if s.auto { "Stop" } else { "Auto" }, "Let the solver play", l.actions[2], face, true, .ToggleAuto)
+    }
+    button(mut v, "size", size_label(s.game.side), "Board size and seed", l.actions[3], quiet_face(), true, .ToggleSetup)
+}
+
+fn board(mut v: ui.View<Msg>, s: Session, l: Layout) {
+    let corner = std.num.max<f32>(l.gap * 2.0, 4.0)
+    let panel = v.style(ui.Style { bg: .Some(paint(PANEL)), radius: corner })
+    if s.setup is .Some(open) {
+        v.col("board", spot(l.board)) { v => v.rect("back", ui.Box { style: panel, w: wide(l.board), h: high(l.board) }) }
+        setup(mut v, s, open, l.dialog)
+        return
+    }
+    // Small tiles are an image that the page keeps behind this surface.
+    if l.readable() {
+        v.stack("board", spot(l.board)) { v =>
+            v.rect("back", ui.Box { style: panel, w: wide(l.board), h: high(l.board) })
+            cells(mut v, s, l)
+        }
+    }
+    match s.game.status() {
+        Status.Won => end_screen(mut v, s, l, "You made 2048")
+        Status.Over => end_screen(mut v, s, l, "No moves left")
+        Status.Playing => {}
+    }
+}
+
+/// A full-board layer holding one cell at a column and row.
+fn layer(l: Layout, column: f32, row: f32) -> ui.Box {
+    spot(Rect { x: l.offset(column), y: l.offset(row), w: l.tile, h: l.tile })
+}
+
+fn cells(mut v: ui.View<Msg>, s: Session, l: Layout) {
+    let side = s.game.side
+    let hole = v.style(ui.Style { bg: .Some(paint(EMPTY_CELL)), radius: l.gap })
+    let cell: ui.Sizing = .Fixed { pt: l.tile }
+    for i in 0..s.game.cells.len() {
+        v.col_at("hole", i, layer(l, (i % side).to_f32(), (i / side).to_f32())) { v =>
+            v.rect("cell", ui.Box { style: hole, w: cell, h: cell })
+        }
+    }
+    for ghost in s.ghosts { tile(mut v, s, l, ghost.tile, ghost.to) }
+    for i in 0..s.game.cells.len() {
+        if s.game.cells[i].value != 0 { tile(mut v, s, l, s.game.cells[i], i) }
+    }
+}
+
+fn is_merge(s: Session, at: u64) -> bool {
+    for ghost in s.ghosts {
+        if ghost.to == at { return true }
+    }
+    false
+}
+
+fn tile(mut v: ui.View<Msg>, s: Session, l: Layout, t: Tile, at: u64) {
+    let column = (at % s.game.side).to_f32()
+    let row = (at / s.game.side).to_f32()
+    let scale: f32 = 1.0
+    let appearing = s.settling && t.id > s.settled_id
+    // The solver is faster than any slide could be.
+    if !s.auto {
+        // Springs run in grid units, so resizing the window never makes tiles slide.
+        column = v.spring("x${t.id}", column, motion.LEAD)
+        row = v.spring("y${t.id}", row, motion.LEAD)
+        // A merged tile starts oversized and settles (a pop); a fresh one grows from small.
+        let start: f32 = if !appearing { 1.0 } else if is_merge(s, at) { 1.18 } else { 0.4 }
+        scale = v.spring("p${t.id}", start, motion.POP)
+    }
+    let colours = tile_colours(t.value)
+    let st = v.style(ui.Style {
+        bg: .Some(paint(colours.fill))
+        border_w: 2.0
+        border: .Some(paint(colours.rim))
+        radius: l.gap
+        scale
+        opacity: if appearing { 0.0 } else { 1.0 }
+    })
+    v.col_at("tile", t.id.to_u64(), layer(l, column, row)) { v =>
+        let size: ui.Sizing = .Fixed { pt: l.tile }
+        v.col("face", ui.Box { style: st, w: size, h: size, align: .Center, justify: .Center }) { v =>
+            let digits = "${t.value}"
+            // One and two digits have width to spare, so they stand taller.
+            let tall: f32 = if digits.len() <= 2 { 0.46 } else { 0.38 }
+            let lettering = fit_lettering(digits, l.tile * 0.74, l.tile * tall)
+            let box = ui.Size { w: lettering_width(digits, lettering), h: lettering_height(lettering) }
+            let ink = paint(colours.ink)
+            v.canvas("number", box) { c, _ => paint_digits(mut c, digits, lettering, ink) }
+        }
+    }
+}
+
+fn end_screen(mut v: ui.View<Msg>, s: Session, l: Layout, title: str) {
+    // Its own layer, so no tile is painted over it.
+    v.stack("end", spot(l.board)) { v =>
+        let shade = v.style(ui.Style { bg: .Some(paint(STAGE).with_alpha(0.95)), radius: std.num.max<f32>(l.gap * 2.0, 4.0), fade_enter: true, overlay: true })
+        v.stack("shade", ui.Box { style: shade, w: wide(l.board), h: high(l.board) }) { v =>
+            let middle = l.board.h / 2.0
+            let at = Rect { x: 0.0, y: middle - 92.0, w: l.board.w, h: 40.0 }
+            v.col("title", centred(at)) { v =>
+                text(mut v, "text", title, std.num.min<f32>(30.0, l.board.w * 0.09), ui.FACE_BOLD, TEXT)
+            }
+            v.col("run", centred(Rect { y: middle - 50.0, h: 24.0, ..at })) { v =>
+                text(mut v, "text", "Score ${s.game.score} in ${s.game.moves} moves", 16.0, ui.FACE_MEDIUM, TEXT_MUTED)
+            }
+            if s.game.seed > 0 {
+                v.col("seed", centred(Rect { y: middle - 26.0, h: 24.0, ..at })) { v =>
+                    text(mut v, "text", "Seed ${s.game.seed}", 16.0, ui.FACE_MEDIUM, TEXT_MUTED)
+                }
+            }
+            let first = Rect { x: l.choices[0].x - l.board.x, y: l.choices[0].y - l.board.y, ..l.choices[0] }
+            let second = Rect { x: l.choices[1].x - l.board.x, y: first.y, ..l.choices[1] }
+            if s.game.status() == .Won {
+                button(mut v, "go", "Keep going", "Keep going", first, loud_face(), true, .KeepGoing)
+                new_button(mut v, second, solid_face())
+            } else {
+                new_button(mut v, first, loud_face())
+                undo_button(mut v, s, second, solid_face())
+            }
+        }
+    }
+}
+
+fn bar(mut v: ui.View<Msg>, key: str, at: Rect, radius: f32, fill: u32) {
+    v.col(key, spot(at)) { v =>
+        let st = v.style(ui.Style { bg: .Some(paint(fill)), radius })
+        v.rect("face", ui.Box { style: st, w: wide(at), h: high(at) })
+    }
+}
+
+/// The dialog for size and seed. The page lays a real slider and a real text field over it.
+fn setup(mut v: ui.View<Msg>, s: Session, open: Setup, d: Dialog) {
+    v.col("chosen", centred(d.size)) { v =>
+        text(mut v, "text", size_label(open.side), 28.0, ui.FACE_BOLD, TEXT)
+    }
+    let track = Rect { y: d.slider.middle_y() - 3.0, h: 6.0, ..d.slider }
+    let handle = d.slider.x + share_of(open.side).to_f32() * (d.slider.w - HANDLE)
+    bar(mut v, "track", track, 3.0, PANEL_PRESSED)
+    bar(mut v, "gone", Rect { w: handle - d.slider.x + HANDLE / 2.0, ..track }, 3.0, ACCENT_HOVER)
+    bar(mut v, "handle", Rect { x: handle, y: d.slider.middle_y() - HANDLE / 2.0, w: HANDLE, h: HANDLE }, HANDLE / 2.0, TEXT)
+    button(mut v, "smaller", "−", "Smaller board", d.smaller, solid_face(), open.side > MIN_SIDE, .Smaller)
+    button(mut v, "larger", "+", "Larger board", d.larger, solid_face(), open.side < MAX_SIDE, .Larger)
+    v.col("seed-label", centred(Rect { w: 34.0, ..d.seed_label })) { v =>
+        text(mut v, "text", "Seed", 13.0, ui.FACE_MEDIUM, TEXT_MUTED)
+    }
+    v.col("seed", spot(d.seed)) { v =>
+        let st = v.style(ui.Style { bg: .Some(paint(STAGE)), border_w: 1.5, border: .Some(paint(DISABLED_INK)), radius: 8.0 })
+        v.rect("face", ui.Box { style: st, w: wide(d.seed), h: high(d.seed) })
+    }
+    button(mut v, "same", "Same seed", "Use the seed of this game", d.same_seed, solid_face(), s.game.seed > 0, .SameSeed)
+    button(mut v, "start", "Start", "Start new game", d.start, loud_face(), true, .Start)
+    button(mut v, "cancel", "Cancel", "Cancel", d.cancel, solid_face(), true, .Cancel)
+    if s.build != 0 {
+        v.col("build", centred(d.build)) { v =>
+            text(mut v, "text", "Build ${hex(s.build)}", 12.0, ui.FACE_MEDIUM, TEXT_MUTED)
+        }
+    }
+}

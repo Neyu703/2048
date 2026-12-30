@@ -1,0 +1,83 @@
+/// Boards whose tiles are too small for numbers, painted straight into the pixels of an image.
+namespace blood2048
+
+/// An image of a board: `cell` pixels for each cell, of which `tile` belong to the tile.
+pub struct Crowd {
+    pub side: u64 = 0
+    pub cell: u64 = 0
+    pub tile: u64 = 0
+    /// The image without any tile, so that a frame starts with one fast copy.
+    empty: Vec<u32> = []
+    /// Colour of every exponent.
+    palette: Vec<u32> = []
+}
+
+/// Red, green, blue and alpha as the bytes of an image, for a little-endian processor.
+fn opaque(rgb: u32) -> u32 {
+    0xff000000 | (rgb & 0xff) << 16 | (rgb & 0xff00) | (rgb >> 16)
+}
+
+/// Fits the image to a board of `pixels` screen pixels per side; false if there is nothing to do.
+pub fn Crowd.fit(mut c: Crowd, side: u64, pixels: u64) -> bool {
+    let cell = std.num.max<u64>(pixels / side, 1)
+    if c.side == side && c.cell == cell { return false }
+    c.side = side
+    c.cell = cell
+    // Cells of a few pixels have no room for a gap between them.
+    c.tile = if cell < 4 { cell } else { cell - std.num.max<u64>((cell * 4 + 19) / 39, 1) }
+    if c.palette.is_empty() {
+        c.palette.push(opaque(EMPTY_CELL))
+        for exponent in 1u64..32 { c.palette.push(opaque(tile_colours(1u32 << exponent.to_u32()).fill)) }
+    }
+    let width = side * cell
+    c.empty = Vec.filled<u32>(width * width, opaque(PANEL))
+    for y in 0..width {
+        if y % cell >= c.tile { continue }
+        for x in 0..width {
+            if x % cell < c.tile { c.empty[y * width + x] = c.palette[0] }
+        }
+    }
+    true
+}
+
+/// Pixels per side of the image.
+pub fn Crowd.width(c: Crowd) -> u64 { c.side * c.cell }
+
+@inline
+fn paint_tile(mut out: [u32], width: u64, tile: u64, x: u64, y: u64, ink: u32) {
+    for row in 0..tile {
+        let at = (y + row) * width + x
+        for i in at..at + tile { out[i] = ink }
+    }
+}
+
+/// Paints the board as it is at `now_ns`; false if `out` has the wrong size.
+pub fn Crowd.paint(c: Crowd, s: Session, now_ns: u64, mut out: [u32]) -> bool {
+    let width = c.width()
+    if out.len() != width * width || s.game.side != c.side { return false }
+    let _ = std.slice.copy_from(mut out, c.empty)
+    let cell = c.cell
+    if !s.crossing() {
+        for at in 0..s.game.cells.len() {
+            let exponent = s.game.cells[at].exponent()
+            if exponent == 0 { continue }
+            paint_tile(mut out, width, c.tile, at % c.side * cell, at / c.side * cell, c.palette[exponent])
+        }
+        return true
+    }
+    // Whole numbers are enough here: 65536 stands for the complete way.
+    let gone = (s.crossed(now_ns) * 65536.0).to_i64()
+    for trip in s.trips {
+        let from = trip.from.to_u64()
+        let to = trip.to.to_u64()
+        let x = along_way(from % c.side * cell, to % c.side * cell, gone)
+        let y = along_way(from / c.side * cell, to / c.side * cell, gone)
+        paint_tile(mut out, width, c.tile, x, y, c.palette[trip.exponent.to_u64()])
+    }
+    true
+}
+
+@inline
+fn along_way(from: u64, to: u64, gone: i64) -> u64 {
+    (from.to_i64() + (to.to_i64() - from.to_i64()) * gone / 65536).to_u64()
+}

@@ -1,0 +1,326 @@
+/// Everything around one game: best score per size, one-step undo, the dialog, the solver's run
+/// and what the last move animates.
+namespace blood2048
+
+@derive(Copy)
+pub enum Msg {
+    Move(Dir)
+    /// A finger or the mouse button went down.
+    Touch
+    /// The current gesture travelled far enough; it moves only once.
+    Swipe(Dir)
+    /// Shows or hides the performance figures.
+    TogglePerf
+    Undo
+    NewGame
+    KeepGoing
+    /// Starts or stops the solver.
+    ToggleAuto
+    /// Opens or closes the dialog for size and seed.
+    ToggleSetup
+    Smaller
+    Larger
+    SameSeed
+    Start
+    Cancel
+    /// The slide of turn `turn` has landed.
+    Settle(u64)
+}
+
+/// The best score on boards of one size.
+@derive(Copy, Eq)
+pub struct Best {
+    pub side: u64
+    pub score: u64
+}
+
+/// The open dialog; seed 0 means a random one.
+@derive(Copy)
+pub struct Setup {
+    pub side: u64
+    pub seed: u64 = 0
+}
+
+/// How long tiles slide that are too small for a number.
+const CROSSING_NS: u64 = 180_000_000
+
+pub struct Session {
+    pub game: Game
+    pub previous: Option<Game> = Option.None
+    /// Sorted by size.
+    pub bests: Vec<Best> = []
+    pub ghosts: Vec<Ghost> = []
+    /// Highest tile id the last move found on the board; newer tiles are still appearing.
+    pub settled_id: u32 = 0
+    pub settling: bool = false
+    /// Where every tile is going, on boards too large to follow each.
+    pub trips: Vec<Trip> = []
+    /// When they set off: the first frame after the move.
+    pub departed_ns: Option<u64> = Option.None
+    pub turn: u64 = 0
+    /// Counts changes worth saving.
+    pub revision: u64 = 0
+    /// False until the first frame or a saved game has supplied a board.
+    pub started: bool = false
+    /// The current gesture has already moved.
+    pub swiped: bool = false
+    pub setup: Option<Setup> = Option.None
+    /// The solver is playing.
+    pub auto: bool = false
+    /// Tiles are too small for numbers. Depends on the screen, so it is not saved.
+    pub crowded: bool = false
+    /// The player asked for less motion.
+    pub calm: bool = false
+    pub perf_shown: bool = false
+    pub readout: Readout = Readout {}
+    /// Id of the deployed build, 0 when unknown. Not saved.
+    pub build: u32 = 0
+}
+
+pub fn Session.blank() -> Session {
+    Session { game: Game { cells: Vec.filled<Tile>(SIDE * SIDE, Tile {}) } }
+}
+
+/// Deals the first board unless a saved game was loaded.
+pub fn Session.start(mut s: Session, chance: u64) {
+    if s.started { return }
+    s.game = Game.new(SIDE, short_seed(chance), 1)
+    s.started = true
+    s.revision += 1
+}
+
+/// The best score on boards of the current size.
+pub fn Session.best(s: Session) -> u64 {
+    for b in s.bests {
+        if b.side == s.game.side { return b.score }
+    }
+    0
+}
+
+pub fn Session.note_best(mut s: Session) {
+    if s.game.assisted || s.game.score <= s.best() { return }
+    s.bests.retain { b => b.side != s.game.side }
+    s.bests.push(Best { side: s.game.side, score: s.game.score })
+    s.bests.sort_by { (a: Best, b: Best) -> Ordering => a.side.cmp(b.side) }
+}
+
+/// Everything is where it belongs.
+fn land(mut s: Session) {
+    s.settling = false
+    s.ghosts.clear()
+    s.trips.clear()
+    s.departed_ns = .None
+}
+
+/// Shows a different board at once.
+fn show(mut s: Session) {
+    s.turn += 1
+    s.revision += 1
+    land(mut s)
+}
+
+fn move_tiles(mut s: Session, dir: Dir) -> bool {
+    if s.setup.is_some() { return false }
+    // Whatever the player does takes over from the solver.
+    if s.auto { stop(mut s) }
+    if s.game.status() != .Playing { return false }
+    let before = s.game.clone()
+    let newest = s.game.next_id - 1
+    if !s.game.turn(dir, mut s.ghosts) { return false }
+    s.turn += 1
+    s.revision += 1
+    s.trips.clear()
+    s.departed_ns = .None
+    if s.crowded {
+        if s.calm { s.trips.clear() } else { before.trips(dir, mut s.trips) }
+        s.ghosts.clear()
+        s.settling = false
+    } else {
+        s.settled_id = newest
+        s.settling = true
+    }
+    s.previous = .Some(move before)
+    s.note_best()
+    s.settling
+}
+
+fn stop(mut s: Session) {
+    s.auto = false
+    s.revision += 1
+}
+
+/// Starts a game from `seed`, or from a random one for 0.
+fn restart(mut s: Session, side: u64, seed: u64) {
+    let from = if seed > 0 { seed } else { short_seed(s.game.rng ^ s.game.moves) }
+    let next = Game.new(side, from, s.game.next_id)
+    let old = std.mem.replace(mut s.game, move next)
+    // A second tap must not replace the game worth keeping with an untouched board.
+    if old.score > 0 || old.count_empty() + 2 * old.spawns() != old.cells.len() {
+        s.previous = .Some(move old)
+    }
+    s.setup = .None
+    show(mut s)
+}
+
+/// Hands the game to the solver. Undo then returns to this point, not to the solver's last move.
+fn assist(mut s: Session) {
+    s.previous = .Some(s.game.clone())
+    s.game.assisted = true
+    s.game.keep_going = true
+    s.auto = true
+    show(mut s)
+}
+
+fn undo(mut s: Session) {
+    if s.setup.is_some() { return }
+    let next_id = s.game.next_id
+    let before = std.mem.replace(mut s.previous, Option<Game>.None)
+    let .Some(previous) = move before else { return }
+    // Ids stay unique; chance goes back too, so the same move gives the same tile again.
+    s.game = move previous
+    s.game.next_id = next_id
+    show(mut s)
+}
+
+pub fn Session.choose_side(mut s: Session, side: u64) {
+    if s.setup is .Some(open) {
+        s.setup = .Some(Setup { side: std.num.clamp<u64>(side, MIN_SIDE, MAX_SIDE), seed: open.seed })
+    }
+}
+
+pub fn Session.choose_seed(mut s: Session, seed: u64) {
+    if s.setup is .Some(open) {
+        s.setup = .Some(Setup { side: open.side, seed: std.num.min<u64>(seed, MAX_SEED) })
+    }
+}
+
+/// Applies `msg`; true when the board now slides and a `Settle(turn)` should follow.
+pub fn Session.apply(mut s: Session, msg: Msg) -> bool {
+    match msg {
+        Msg.Move(dir) => {
+            // While the dialog is open, the arrows choose the size.
+            if s.setup is .Some(open) {
+                s.choose_side(if dir is .Up | .Right { open.side + 1 } else { open.side - 1 })
+            }
+            return move_tiles(mut s, dir)
+        }
+        Msg.Touch => s.swiped = false
+        Msg.TogglePerf => {
+            s.perf_shown = !s.perf_shown
+            s.revision += 1
+        }
+        Msg.Swipe(dir) => {
+            s.swiped = true
+            return move_tiles(mut s, dir)
+        }
+        Msg.Settle(turn) => {
+            if turn == s.turn { land(mut s) }
+        }
+        Msg.ToggleAuto => {
+            if s.auto {
+                stop(mut s)
+            } else if s.setup.is_none() && s.game.status() != .Over {
+                assist(mut s)
+            }
+        }
+        Msg.ToggleSetup => {
+            if s.auto { stop(mut s) }
+            s.setup = if s.setup.is_some() { .None } else { .Some(Setup { side: s.game.side }) }
+        }
+        Msg.Smaller => {
+            if s.setup is .Some(open) { s.choose_side(open.side - 1) }
+        }
+        Msg.Larger => {
+            if s.setup is .Some(open) { s.choose_side(open.side + 1) }
+        }
+        Msg.SameSeed => s.choose_seed(s.game.seed)
+        Msg.Start => {
+            if s.setup is .Some(open) { restart(mut s, open.side, open.seed) }
+        }
+        Msg.Cancel => {
+            if s.auto { stop(mut s) }
+            s.setup = .None
+        }
+        Msg.Undo => {
+            if s.auto { stop(mut s) }
+            undo(mut s)
+        }
+        Msg.NewGame => {
+            s.auto = false
+            restart(mut s, s.game.side, 0)
+        }
+        Msg.KeepGoing => {
+            s.game.keep_going = true
+            show(mut s)
+        }
+    }
+    false
+}
+
+/// One move of the solver; it stops by itself once there is none left. It never waits for small
+/// tiles: they finish their slide while the game goes on, and the next slide shows the move that is
+/// then the latest.
+pub fn Session.think(mut s: Session, mut solver: Solver) {
+    let .Some(dir) = solver.best(s.game) else {
+        stop(mut s)
+        return
+    }
+    let trips = std.mem.take(mut s.trips)
+    let departed = s.departed_ns
+    if !s.crowded || s.calm { trips.clear() }
+    if s.crowded && !s.calm && trips.is_empty() { s.game.trips(dir, mut trips) }
+    let _ = s.game.turn(dir, mut s.ghosts)
+    show(mut s)
+    s.trips = move trips
+    if s.crossing() { s.departed_ns = departed }
+}
+
+/// Small tiles are on their way.
+pub fn Session.crossing(s: Session) -> bool { !s.trips.is_empty() }
+
+/// How far they have come at `now_ns`, from 0 to 1: quick at first and gentle at the end.
+pub fn Session.crossed(s: Session, now_ns: u64) -> f32 {
+    let .Some(departed) = s.departed_ns else { return 0.0 }
+    let gone = std.num.min<u64>(std.u64.saturating_sub(now_ns, departed), CROSSING_NS)
+    let left = 1.0 - gone.to_f32() / CROSSING_NS.to_f32()
+    1.0 - left * left * left
+}
+
+/// Takes the time of an animation frame: small tiles set off, or have arrived.
+pub fn Session.tick(mut s: Session, now_ns: u64) {
+    if !s.crossing() { return }
+    if s.departed_ns is .Some(departed) {
+        if now_ns >= departed + CROSSING_NS { land(mut s) }
+    } else {
+        s.departed_ns = .Some(now_ns)
+    }
+}
+
+/// What a screen reader announces after a move.
+pub fn Session.announcement(s: Session) -> str {
+    let score = "Score ${s.game.score}"
+    match s.game.status() {
+        Status.Playing => score
+        Status.Won => "You made 2048. $score"
+        Status.Over => "No moves left. $score"
+    }
+}
+
+/// Boards larger than this are described in one sentence instead of cell by cell.
+const SPOKEN_SIDE: u64 = 6
+
+/// The board in words, row by row, or its key facts when that would take minutes to read.
+pub fn Session.description(s: Session) -> str {
+    let side = s.game.side
+    if side > SPOKEN_SIDE {
+        return "Board, $side by $side. Largest tile ${s.game.largest()}, ${s.game.count_empty()} cells empty."
+    }
+    let out = "Board. "
+    for i in 0..s.game.cells.len() {
+        if i > 0 { out.push(if i % side == 0 { "; " } else { ", " }) }
+        let value = s.game.cells[i].value
+        out.push(if value == 0 { "empty" } else { "$value" })
+    }
+    out.push(".")
+    out
+}

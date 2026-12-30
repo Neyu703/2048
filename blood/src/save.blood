@@ -1,0 +1,163 @@
+/// The saved-game text: `2;bests;game;previous`, plus `;p` while the figures are shown. `bests`
+/// lists `side:score`, separated by commas. A game is `side,seed,moves,score,flags,rng,cells` with one
+/// base 36 digit per cell for the exponent, so that even a million cells fit into the storage.
+/// `previous` may be empty. The host treats it all as an opaque string, so it is validated here.
+namespace blood2048
+
+const MAX_EXPONENT_SAVED: u64 = 30
+/// Storage is limited and shared with other games, so larger boards are saved without undo.
+const UNDO_SIDE: u64 = 300
+const DIGITS: [u8; 31] = b"0123456789abcdefghijklmnopqrstu"
+
+@derive(Copy)
+pub struct BadSave {}
+
+fn push_game(mut out: std.bytes.Bytes, g: Game) {
+    let flags: u64 = (if g.won { 1 } else { 0 }) + (if g.keep_going { 2 } else { 0 }) + (if g.assisted { 4 } else { 0 })
+    out.push_str("${g.side},${g.seed},${g.moves},${g.score},$flags,${g.rng},")
+    for tile in g.cells { out.push_byte(DIGITS[tile.exponent()]) }
+}
+
+/// Room that `encode` never exceeds.
+pub fn save_bound(s: Session) -> u64 {
+    let previous: u64 = if s.previous is .Some(p) { p.cells.len() } else { 0 }
+    s.game.cells.len() + previous + 32 * s.bests.len() + 512
+}
+
+pub fn encode(s: Session) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(save_bound(s))
+    out.push_str("2;")
+    for i in 0..s.bests.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("${s.bests[i].side}:${s.bests[i].score}")
+    }
+    out.push_str(";")
+    push_game(mut out, s.game)
+    out.push_str(";")
+    if s.previous is .Some(previous) {
+        if std.num.max<u64>(previous.side, s.game.side) <= UNDO_SIDE { push_game(mut out, previous) }
+    }
+    if s.perf_shown { out.push_str(";p") }
+    out
+}
+
+fn number(text: str) -> u64 fails { BadSave } {
+    std.num.parse_u64(text) catch { _ => fail BadSave {} }
+}
+
+fn read_side(text: str) -> u64 fails { BadSave } {
+    let side = number(text)?
+    if side < MIN_SIDE || side > MAX_SIDE { fail BadSave {} }
+    side
+}
+
+/// Puts a tile of `exponent` into the next cell.
+fn push_cell(mut g: Game, exponent: u64) fails { BadSave } {
+    if exponent > MAX_EXPONENT_SAVED { fail BadSave {} }
+    if exponent == 0 {
+        g.cells.push(Tile {})
+        return
+    }
+    g.cells.push(Tile { id: g.next_id, value: value_of(exponent) })
+    g.next_id += 1
+}
+
+fn check_game(g: Game, first_id: u32) fails { BadSave } {
+    if g.cells.len() != g.side * g.side || g.next_id == first_id { fail BadSave {} }
+}
+
+/// The part of a game that both versions share, still without cells.
+fn read_head(side: u64, score: str, flags: str, rng: str, first_id: u32) -> Game fails { BadSave } {
+    let bits = number(flags)?
+    if bits > 7 { fail BadSave {} }
+    Game {
+        side
+        cells: Vec.with_capacity<Tile>(side * side)
+        score: number(score)?
+        rng: number(rng)?
+        next_id: first_id
+        won: bits % 2 == 1
+        keep_going: bits / 2 % 2 == 1
+        assisted: bits >= 4
+    }
+}
+
+/// Reads one game, numbering its tiles from `first_id`.
+fn read_game(text: str, first_id: u32) -> Game fails { BadSave } {
+    let parts = text.split(",")
+    if parts.len() != 7 { fail BadSave {} }
+    let g = read_head(read_side(parts[0])?, parts[3], parts[4], parts[5], first_id)?
+    g.seed = number(parts[1])?
+    g.moves = number(parts[2])?
+    if g.seed > MAX_SEED { fail BadSave {} }
+    let cells: [u8] = parts[6]
+    if cells.len() != g.side * g.side { fail BadSave {} }
+    for digit in cells {
+        let exponent: u8 = if digit >= '0' && digit <= '9' {
+            digit - '0'
+        } else if digit >= 'a' && digit <= 'z' {
+            digit - 'a' + 10
+        } else {
+            fail BadSave {}
+        }
+        push_cell(mut g, exponent.to_u64())?
+    }
+    check_game(g, first_id)?
+    g
+}
+
+/// Version 1 knew only the classic board, no seeds, and listed the exponents as numbers.
+fn read_old_game(text: str, first_id: u32) -> Game fails { BadSave } {
+    let parts = text.split(",")
+    if parts.len() != 3 + SIDE * SIDE { fail BadSave {} }
+    let g = read_head(SIDE, parts[0], parts[1], parts[2], first_id)?
+    for i in 3..parts.len() { push_cell(mut g, number(parts[i])?)? }
+    check_game(g, first_id)?
+    g
+}
+
+fn read_bests(text: str) -> Vec<Best> fails { BadSave } {
+    let out: Vec<Best> = []
+    if text.is_empty() { return out }
+    for entry in text.split(",") {
+        let pair = entry.split(":")
+        if pair.len() != 2 { fail BadSave {} }
+        let best = Best { side: read_side(pair[0])?, score: number(pair[1])? }
+        if !out.is_empty() && out[out.len() - 1].side >= best.side { fail BadSave {} }
+        out.push(best)
+    }
+    out
+}
+
+fn read_session(text: str) -> Session fails { BadSave } {
+    let parts = text.split(";")
+    let shown = parts.len() == 5 && parts[4] == "p"
+    if parts.len() != 4 && !shown { fail BadSave {} }
+    let old = parts[0] == "1"
+    if !old && parts[0] != "2" { fail BadSave {} }
+    let s = Session.blank()
+    s.perf_shown = shown
+    if old {
+        let score = number(parts[1])?
+        if score > 0 { s.bests.push(Best { side: SIDE, score }) }
+    } else {
+        s.bests = read_bests(parts[1])?
+    }
+    s.game = if old { read_old_game(parts[2], 1)? } else { read_game(parts[2], 1)? }
+    if !parts[3].is_empty() {
+        // Undo restores this game's tiles, so they need ids of their own.
+        let first_id = s.game.next_id
+        let previous = if old { read_old_game(parts[3], first_id)? } else { read_game(parts[3], first_id)? }
+        s.game.next_id = previous.next_id
+        s.previous = .Some(move previous)
+    }
+    s.note_best()
+    s.settled_id = s.game.next_id
+    s.started = true
+    s
+}
+
+/// `.None` for anything that is not a well-formed save.
+pub fn decode(text: str) -> Option<Session> {
+    try { .Some(read_session(text)?) } catch { BadSave {} => .None }
+}
