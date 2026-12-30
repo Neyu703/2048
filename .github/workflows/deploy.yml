@@ -63,7 +63,7 @@ jobs:
       - run: blood pkg fetch
       - run: blood check
       - run: blood lint
-      - run: blood test
+      - run: blood test --release
       - run: blood run scripts/build.blood
       - uses: actions/upload-artifact@v7
         with:
@@ -104,19 +104,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: site
+          sparse-checkout: |
+            shared
+            site
       - uses: actions/download-artifact@v8
         with:
           path: built
           pattern: site-*
       - name: Put the three versions beside each other
         run: |
-          for version in rust blood react; do mv "built/site-$version" "site/$version"; done
-          sed -i "s/__BUILD__/$GITHUB_SHA/" site/sw.js
-          chmod -R a+rX site
+          for version in rust blood react; do mkdir -p "$version"; mv "built/site-$version" "$version/dist"; done
+          ./build-site.sh
+          chmod -R a+rX dist
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: dist
 
   deploy:
     needs: site

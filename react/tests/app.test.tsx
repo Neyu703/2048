@@ -7,7 +7,6 @@ import { play, type Session } from '../src/engine/session.ts'
 import { KEY, keyFor, load, persist, UNREADABLE } from '../src/store/persist.ts'
 import { createStore } from '../src/store/store.ts'
 import { EMPTY_CELL } from '../src/theme.ts'
-import { keepFresh } from '../src/update.ts'
 import { NEARLY, PAIR, session, STUCK } from './helpers.ts'
 
 const context = {
@@ -491,16 +490,21 @@ describe('updates', () => {
     reload.mockClear()
     const worker = Object.assign(new EventTarget(), { controller, register })
     vi.stubGlobal('navigator', { serviceWorker: worker })
-    vi.stubGlobal('location', { reload })
+    vi.stubGlobal('location', { reload, href: 'http://localhost/react/' })
     return worker
   }
 
+  /** Runs the script afresh, as every page does. */
+  const keepFresh = async (): Promise<void> => {
+    vi.resetModules()
+    await import('../../shared/update.js')
+  }
+
   test('a new version waits until nobody is looking', async () => {
-    let touched = false
     const worker = install({})
-    await keepFresh(() => touched)
+    await keepFresh()
     expect(update).toHaveBeenCalled()
-    touched = true
+    pointer('pointerdown', document.body, 1, 1)
     worker.dispatchEvent(new Event('controllerchange'))
     expect(reload).not.toHaveBeenCalled()
     setHidden(true)
@@ -508,17 +512,24 @@ describe('updates', () => {
     setHidden(false)
   })
 
+  test('a new version replaces an untouched page at once', async () => {
+    const worker = install({})
+    await keepFresh()
+    worker.dispatchEvent(new Event('controllerchange'))
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
   test('a first visit does not reload', async () => {
     const worker = install(null)
-    await keepFresh(() => false)
+    await keepFresh()
     worker.dispatchEvent(new Event('controllerchange'))
     expect(reload).not.toHaveBeenCalled()
   })
 
   test('works without service workers', async () => {
     install(null, () => Promise.reject(new Error('refused')))
-    await expect(keepFresh(() => false)).resolves.toBeUndefined()
+    await expect(keepFresh()).resolves.toBeUndefined()
     vi.stubGlobal('navigator', {})
-    await expect(keepFresh(() => false)).resolves.toBeUndefined()
+    await expect(keepFresh()).resolves.toBeUndefined()
   })
 })

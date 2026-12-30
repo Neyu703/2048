@@ -1,4 +1,4 @@
-//! Binds [`App`] to the page: canvas, input, storage, accessible buttons and the service worker.
+//! Binds [`App`] to the page: canvas, input, storage and accessible buttons.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -9,8 +9,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::{
   CanvasRenderingContext2d, Document, Event, EventTarget, HtmlButtonElement, HtmlCanvasElement,
   HtmlElement, HtmlInputElement, ImageData, KeyboardEvent, MediaQueryList, MouseEvent,
-  PointerEvent, RegistrationOptions, ResizeObserver, ServiceWorkerContainer,
-  ServiceWorkerRegistration, ServiceWorkerUpdateViaCache, VisibilityState, Window,
+  PointerEvent, ResizeObserver, Window,
 };
 
 use crate::app::{App, Command, key_command};
@@ -86,8 +85,6 @@ struct Ui {
   /// Painting is requested on demand, so an idle game costs no battery.
   frame: Option<Closure<dyn FnMut(f64)>>,
   frame_pending: bool,
-  touched: bool,
-  update_ready: bool,
 }
 
 type Shared = Rc<RefCell<Ui>>;
@@ -397,7 +394,6 @@ impl Ui {
   }
 
   fn run(&mut self, command: Command) -> Result {
-    self.touched = true;
     let dialog = self.app.setup().is_some();
     let changed = self.app.run(command, self.now());
     if command == Command::Press(Action::Meter) {
@@ -445,18 +441,6 @@ impl Ui {
     if let Ok(Some(store)) = self.window.local_storage() {
       let _ = store.set_item(store_key(&self.window), &self.app.save());
     }
-  }
-
-  fn hidden(&self) -> bool {
-    self.document.visibility_state() == VisibilityState::Hidden
-  }
-
-  /// Switches to a new version while nobody is looking or before the first move.
-  fn update_if_idle(&self) -> Result {
-    if self.update_ready && (self.hidden() || !self.touched) {
-      self.window.location().reload()?;
-    }
-    Ok(())
   }
 }
 
@@ -635,7 +619,6 @@ fn listen_to_page(ui: &Shared) -> Result {
       if ui.app.auto() {
         ui.save();
       }
-      ui.update_if_idle()?;
       ui.frame_pending = false;
       if let Some(meter) = ui.app.meter() {
         meter.reset();
@@ -647,56 +630,6 @@ fn listen_to_page(ui: &Shared) -> Result {
   listen(&window, "pageshow", move |_: Event| {
     with(&shared, Ui::request_frame);
   })
-}
-
-/// Makes the game work offline and picks up new versions. Browsers without support just skip it.
-fn install_worker(ui: &Shared) -> Result {
-  let (window, document) = {
-    let ui = ui.borrow();
-    (ui.window.clone(), ui.document.clone())
-  };
-  let navigator = window.navigator();
-  if !js_sys::Reflect::has(&navigator, &"serviceWorker".into())? {
-    return Ok(());
-  }
-  let container: ServiceWorkerContainer = navigator.service_worker();
-  // The first worker of a new visitor is not an update.
-  if container.controller().is_some() {
-    let shared = ui.clone();
-    listen(&container, "controllerchange", move |_: Event| {
-      with(&shared, |ui| {
-        ui.update_ready = true;
-        ui.update_if_idle()
-      });
-    })?;
-  }
-  let options = RegistrationOptions::new();
-  options.set_update_via_cache(ServiceWorkerUpdateViaCache::None);
-  // Being offline is normal here, so failed requests are no error.
-  spawn_local(async move {
-    let Ok(registration) = container.register_with_options("sw.js", &options).await else {
-      return;
-    };
-    let registration: ServiceWorkerRegistration = registration.unchecked_into();
-    // Registering a known worker does not look for a new one by itself.
-    look_for_update(&registration);
-    // A home screen app may stay open for days, so it asks again whenever it comes back.
-    let page = document.clone();
-    let _ = listen(&page, "visibilitychange", move |_: Event| {
-      if document.visibility_state() == VisibilityState::Visible {
-        look_for_update(&registration);
-      }
-    });
-  });
-  Ok(())
-}
-
-fn look_for_update(registration: &ServiceWorkerRegistration) {
-  if let Ok(update) = registration.update() {
-    spawn_local(async move {
-      let _ = update.await;
-    });
-  }
 }
 
 /// Asks the browser not to evict the save; a refusal changes nothing.
@@ -769,8 +702,6 @@ fn main() -> Result {
     save_every: AUTO_SAVE_MS,
     frame: None,
     frame_pending: false,
-    touched: false,
-    update_ready: false,
   }));
 
   let shared = ui.clone();
@@ -796,5 +727,5 @@ fn main() -> Result {
     ui.request_frame()?;
     ui.paint(ui.now())
   });
-  install_worker(&ui)
+  Ok(())
 }

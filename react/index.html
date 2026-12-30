@@ -11,7 +11,7 @@
       content="Slide, merge, reach 2048. Written in React and TypeScript."
     />
     <meta property="og:image" content="https://neyu703.github.io/2048/react/icon-512.png" />
-    <meta name="theme-color" content="#0e1317" />
+    <meta name="theme-color" content="__STAGE__" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -26,29 +26,13 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <style>
       html {
-        background: #0e1317;
-        color: #e9f1f6;
+        background: __STAGE__;
+        color: __TEXT__;
       }
     </style>
   </head>
   <body>
-    <a class="versions" href="../" aria-label="All versions" title="All versions"
-      ><svg
-        width="24"
-        height="24"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="3"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M15 5l-7 7 7 7" /></svg
-    ></a>
-    <script>
-      if (parent !== self) document.querySelector('.versions').hidden = true
-    </script>
+    __BACK__
     <div id="root"></div>
     <p id="loading" class="notice">Loading…</p>
     <noscript><p class="notice">This game needs JavaScript.</p></noscript>

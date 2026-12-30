@@ -193,6 +193,19 @@ const createColumnSlide = () => {
   }
 }
 
+/** The first of the best-rated moves. `rate` gives `undefined` for a move that changes nothing. */
+const bestMove = (rate: (direction: Direction) => number | undefined): Direction | undefined => {
+  let choice: Direction | undefined
+  let best = -Infinity
+  for (const direction of DIRECTIONS) {
+    const rating = rate(direction)
+    if (rating === undefined || rating <= best) continue
+    choice = direction
+    best = rating
+  }
+  return choice
+}
+
 const depthFor = (side: number): number => {
   if (side <= 3) return 3
   if (side <= 8) return 2
@@ -244,17 +257,9 @@ const createPlainSolver = (): Solver => {
   const solveWhole: Solver = (board) => {
     const { side } = board
     load(parts[0]!, board, 0, side, side)
-    let choice: Direction | undefined
-    let best = 0
-    for (const direction of DIRECTIONS) {
-      if (!slideInto(parts[0]!, parts[1]!, direction)) continue
-      const rating = sampled(1, depthFor(side))
-      if (choice === undefined || rating > best) {
-        choice = direction
-        best = rating
-      }
-    }
-    return choice
+    return bestMove((direction) =>
+      slideInto(parts[0]!, parts[1]!, direction) ? sampled(1, depthFor(side)) : undefined,
+    )
   }
 
   /**
@@ -264,27 +269,20 @@ const createPlainSolver = (): Solver => {
   const solveByBands: Solver = (board) => {
     const { side } = board
     const [band, next] = [parts[0]!, parts[1]!]
-    let choice: Direction | undefined
-    let best = 0
+    const gains: Partial<Record<Direction, number>> = {}
     for (const directions of [DIRECTIONS.slice(0, 2), DIRECTIONS.slice(2)]) {
-      const gains: (number | undefined)[] = [undefined, undefined]
       for (let index = 0; index < BANDS; index++) {
         const start = Math.floor((index * (side - BAND)) / (BANDS - 1))
         if (directions[0] === 'up') load(band, board, start, BAND, side)
         else load(band, board, start * side, side, BAND)
         const before = judge(band)
-        directions.forEach((direction, at) => {
-          if (slideInto(band, next, direction)) gains[at] = (gains[at] ?? 0) + judge(next) - before
-        })
+        for (const direction of directions) {
+          if (!slideInto(band, next, direction)) continue
+          gains[direction] = (gains[direction] ?? 0) + judge(next) - before
+        }
       }
-      directions.forEach((direction, at) => {
-        const gain = gains[at]
-        if (gain === undefined || (choice !== undefined && gain <= best)) return
-        choice = direction
-        best = gain
-      })
     }
-    return choice
+    return bestMove((direction) => gains[direction])
   }
 
   return (board) => (board.side > WHOLE_SIDE ? solveByBands(board) : undefined) ?? solveWhole(board)
@@ -570,17 +568,10 @@ const createPackedSolver = (): Solver => {
       const before = nodes
       search++
       used = 0
-      let best = 0
-      choice = undefined
-      for (const direction of DIRECTIONS) {
+      choice = bestMove((direction) => {
         slideBoard(lo, hi, direction)
-        if (outLo === lo && outHi === hi) continue
-        const rating = afterMove(outLo, outHi, depth, 1)
-        if (choice === undefined || rating > best) {
-          choice = direction
-          best = rating
-        }
-      }
+        return outLo === lo && outHi === hi ? undefined : afterMove(outLo, outHi, depth, 1)
+      })
       // One level deeper costs about as much again, several times over.
       if ((nodes - before) * 6 > NODES) break
     }

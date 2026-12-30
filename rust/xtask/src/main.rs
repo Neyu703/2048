@@ -64,27 +64,18 @@ fn build() -> Result {
 
   let wasm_name = format!("game-{}.wasm", digest(&wasm));
   let script_name = format!("game-{}.js", digest(script.as_bytes()));
-  let colours = [
-    ("{{STAGE}}", theme::STAGE),
-    ("{{TEXT}}", theme::TEXT),
-    ("{{TEXT_MUTED}}", theme::TEXT_MUTED),
-    ("{{ACCENT}}", theme::ACCENT),
-    ("{{LIGHT_INK}}", theme::LIGHT_INK),
-  ];
-  let page = colours
-    .iter()
-    .fold(
-      include_str!("../../web/index.html").to_owned(),
-      |page, (name, colour)| page.replace(name, &theme::css(*colour)),
-    )
-    .replace("{{BUILD}}", &digest(&wasm)[..8])
-    .replace("{{WASM}}", &wasm_name)
-    .replace("{{SCRIPT}}", &script_name);
+  let build = digest(&wasm)[..8].to_owned();
+  let page = fill(include_str!("../../web/index.html"))
+    .replace("__BUILD__", &build)
+    .replace("__WASM__", &wasm_name)
+    .replace("__SCRIPT__", &script_name);
+  let update = include_bytes!("../../../shared/update.js").to_vec();
 
   let mut files = vec![
     ("index.html".to_owned(), page.into_bytes()),
     (script_name, script.into_bytes()),
     (wasm_name, wasm),
+    ("update.js".to_owned(), update),
     ("manifest.webmanifest".to_owned(), manifest().into_bytes()),
   ];
   for size in [180, 192, 512] {
@@ -97,7 +88,7 @@ fn build() -> Result {
     .map(|(name, _)| if name == "index.html" { "./" } else { name })
     .map(|name| format!("'{name}'"))
     .collect();
-  let template = include_str!("../../web/sw.js");
+  let template = include_str!("../../../shared/sw.js");
   let everything: Vec<u8> = files
     .iter()
     .flat_map(|(_, data)| data)
@@ -105,10 +96,11 @@ fn build() -> Result {
     .copied()
     .collect();
   let worker = template
-    .replace("{{BUILD}}", &digest(&everything))
-    .replace("{{FILES}}", &format!("[{}]", names.join(", ")));
+    .replace("__NAME__", "rust-2048")
+    .replace("__BUILD__", &digest(&everything))
+    .replace("__FILES__", &format!("[{}]", names.join(", ")));
   files.push(("sw.js".to_owned(), worker.into_bytes()));
-  let log = include_bytes!("../../web/log.js").to_vec();
+  let log = include_bytes!("../../../shared/log.js").to_vec();
   files.push(("log.js".to_owned(), log));
   files.push((
     "splash-1284x2778.png".to_owned(),
@@ -127,31 +119,25 @@ fn build() -> Result {
   Ok(())
 }
 
+/// Fills in what the pages of all versions share, and the colours of this one.
+fn fill(page: &str) -> String {
+  let colours = [
+    ("__STAGE__", theme::STAGE),
+    ("__TEXT__", theme::TEXT),
+    ("__TEXT_MUTED__", theme::TEXT_MUTED),
+    ("__ACCENT__", theme::ACCENT),
+    ("__LIGHT_INK__", theme::LIGHT_INK),
+  ];
+  let page = page
+    .replace("__BACK__", include_str!("../../../shared/back.html").trim())
+    .replace("__START__", "../");
+  colours.iter().fold(page, |page, (name, colour)| {
+    page.replace(name, &theme::css(*colour))
+  })
+}
+
 fn manifest() -> String {
-  let stage = theme::css(theme::STAGE);
-  let icon = |size: u32| {
-    format!(r#"{{ "src": "icon-{size}.png", "sizes": "{size}x{size}", "type": "image/png" }}"#)
-  };
-  format!(
-    r#"{{
-  "id": "./",
-  "name": "2048 in Rust",
-  "short_name": "2048 Rust",
-  "description": "The 2048 sliding puzzle, written in Rust.",
-  "start_url": "./",
-  "scope": "./",
-  "display": "standalone",
-  "background_color": "{stage}",
-  "theme_color": "{stage}",
-  "icons": [
-    {},
-    {}
-  ]
-}}
-"#,
-    icon(192),
-    icon(512),
-  )
+  fill(include_str!("../../../shared/manifest.webmanifest")).replace("__LANGUAGE__", "Rust")
 }
 
 #[cfg(test)]

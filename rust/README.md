@@ -8,9 +8,9 @@ Compiled to WebAssembly, without any framework. What the game can do is in the
 | Path | Content |
 |---|---|
 | `src/` | Rules, saves, layout, digits, animation and drawing, all testable without a browser |
-| `src/web.rs` | The only browser code: canvas, input, storage, accessible buttons, updates |
-| `xtask/` | Builds the site into `dist/`, icons and splash screen included |
-| `web/index.html`, `web/sw.js` | What browsers do not accept as Wasm: the page and the offline cache |
+| `src/web.rs` | The only browser code: canvas, input, storage, accessible buttons |
+| `xtask/` | Builds the site into `dist/`, icons and splash screen included; fills in the files from `../shared/` |
+| `web/index.html` | What browsers do not accept as Wasm: the page |
 
 ## Build and test
 

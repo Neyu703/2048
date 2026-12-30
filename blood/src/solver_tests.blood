@@ -1,21 +1,15 @@
 namespace blood2048
 
-/// The same runs in the Rust and the React version end with the same numbers.
+/// The same runs as in the other versions.
 test "every implementation plays the same moves" {
-    let runs: [[u64; 5]; 8] = [
-        [3, 1, 300, 149, 16176821250273097948]
-        [4, 42, 300, 300, 1534898488565048016]
-        [4, 7, 100, 100, 0]
-        [5, 42, 300, 300, 13215119800768473746]
-        [8, 42, 300, 300, 1919427911068771540]
-        [10, 42, 300, 300, 8603156264507617554]
-        [20, 42, 300, 300, 16824146558596232787]
-        [230, 42, 60, 60, 3034530600370387701]
-    ]
-    for i in 0..8u64 {
-        let game = blood2048.playout.solve(runs[i][0], runs[i][1], runs[i][2])
-        assert game.moves == runs[i][3]
-        assert runs[i][4] == 0 || blood2048.playout.fingerprint(game) == runs[i][4]
+    provide { std.sys.Host } {
+        for run in std.sys.Fs.read_text("../shared/runs.txt")?.lines() {
+            let numbers: Vec<u64> = []
+            for text in run.split(" ") { numbers.push(std.num.parse_u64(text)?) }
+            let game = blood2048.playout.solve(numbers[0], numbers[1], numbers[2])
+            assert game.moves == numbers[3] && game.score == numbers[4]
+            assert blood2048.playout.fingerprint(game) == numbers[5]
+        }
     }
 }
 

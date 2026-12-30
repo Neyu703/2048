@@ -8,7 +8,7 @@ fn outline(digit: u8) -> str {
         1 => "112026 1636"
         2 => "01103041420646"
         3 => "01103041423313 334445361605"
-        4 => "3004044444 3036"
+        4 => "300444 3036"
         5 => "400003334445361605"
         6 => "4130100105163645443303"
         7 => "004016"
@@ -59,7 +59,8 @@ pub fn fit_lettering(text: str, width: f32, height: f32) -> Lettering {
     let ux = std.num.min<f32>(height / 6.0, width / units(text))
     // Long numbers get narrow, tall digits rather than tiny ones.
     let uy = std.num.min<f32>(height / 6.0, ux * 1.5)
-    Lettering { ux, uy, stroke: std.num.max<f32>(1.6, ux * 1.05) }
+    // Not too thin to see, not so thick that small digits clot.
+    Lettering { ux, uy, stroke: std.num.max<f32>(ux * 1.05, std.num.min<f32>(1.6, ux * 1.6)) }
 }
 
 /// Canvas coordinate of one grid digit.

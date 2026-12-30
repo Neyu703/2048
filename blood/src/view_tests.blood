@@ -292,7 +292,6 @@ test "the exports drive a whole game and reject unknown handles" {
     note_pace(h, 900)
     note_draw(h, 900)
     note_engine(h, 1000)
-    assert is_sliding(h)
     assert paint_board(h, 4_000_000, mut pixels) && paint_board(h, 5_000_000, mut pixels)
     // Turning the phone changes the size of the page.
     let _ = step_surface(h, 6_000_000, ui.engine.EV_RESIZE, 0, 926 * 16, 428 * 16, mut header)
@@ -418,10 +417,8 @@ test "the new exports answer for known and unknown handles" {
     let h = open_surface(390.0, 844.0, false)
     let header = [0u32; 32]
     assert step_surface(h, 1_000_000, 0, 0, 0, 0, mut header) != 0
-    assert !is_sliding(h)
     reset_meter(h)
     assert close_surface(h)
-    assert !is_sliding(h)
     reset_meter(h)
 }
 

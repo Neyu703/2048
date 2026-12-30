@@ -666,50 +666,6 @@ input {
   }
 }
 
-/* Back to the start page, which matters in the home screen app: it has no back button. */
-.versions {
-  position: fixed;
-  z-index: 1;
-  top: calc(env(safe-area-inset-top) + 4px);
-  left: calc(env(safe-area-inset-left) + 4px);
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  color: $text-muted;
-  touch-action: manipulation;
-
-  &:active {
-    color: $text;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    &:hover {
-      color: $text;
-    }
-  }
-
-  &:focus-visible {
-    outline: 2px solid $text;
-    outline-offset: -2px;
-  }
-
-  @media (orientation: portrait) and (max-height: 519px) {
-    display: none;
-  }
-}
-
-/* On small upright phones title and scores share the first row, so the link gets one of its own. */
-@media (min-height: 520px) and (max-width: 330px) and (max-height: 603px),
-  (min-height: 520px) and (max-width: 365px) and (max-height: 643px),
-  (min-height: 520px) and (max-width: 395px) and (max-height: 678px),
-  (min-height: 520px) and (max-width: 440px) and (max-height: 723px) {
-  body {
-    padding-top: calc(env(safe-area-inset-top) + 44px);
-  }
-}
-
 .notice {
   position: fixed;
   inset: 40% 16px auto;

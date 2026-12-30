@@ -71,21 +71,14 @@ fn playouts_are_the_ones_python_plays() {
 /// The other implementations of this game have to reach the same positions.
 #[test]
 fn solver_runs_are_reproducible() {
-  let runs = [
-    (3, 1, 149, 1944, 16176821250273097948),
-    (4, 42, 300, 4588, 1534898488565048016),
-    (4, 7, 300, 4528, 1913196934155388078),
-    (5, 42, 300, 4548, 13215119800768473746),
-    (8, 42, 300, 18364, 1919427911068771540),
-    (10, 42, 300, 26056, 8603156264507617554),
-    (20, 42, 300, 74568, 16824146558596232787),
-    (100, 42, 300, 4515152, 1540854200112873802),
-    (230, 42, 300, 26234644, 11755567702839931720),
-  ];
-  for (side, seed, moves, score, print) in runs {
-    let game = solve(side, seed, 300);
-    let found = (game.moves, game.score, fingerprint(&game));
-    assert_eq!(found, (moves, score, print), "{side} from {seed}");
+  for run in include_str!("../../shared/runs.txt").lines() {
+    let numbers: Vec<u64> = run.split(' ').map(|text| text.parse().unwrap()).collect();
+    let [side, seed, most, moves, score, print] = numbers[..] else {
+      panic!("{run}");
+    };
+    let game = solve(side as usize, seed as u32, most as u32);
+    let found = (u64::from(game.moves), game.score, fingerprint(&game));
+    assert_eq!(found, (moves, score, print), "{run}");
   }
 }
 

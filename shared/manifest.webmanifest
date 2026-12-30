@@ -1,13 +1,13 @@
 {
   "id": "./",
-  "name": "2048 in React",
-  "short_name": "2048 React",
-  "description": "The 2048 sliding puzzle, written in React.",
+  "name": "2048 in __LANGUAGE__",
+  "short_name": "2048 __LANGUAGE__",
+  "description": "The 2048 sliding puzzle, written in __LANGUAGE__.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0e1317",
-  "theme_color": "#0e1317",
+  "background_color": "__STAGE__",
+  "theme_color": "__STAGE__",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }

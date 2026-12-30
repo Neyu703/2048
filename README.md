@@ -44,19 +44,20 @@ time needed to draw one frame, and how many moves per second the rules manage on
 time per move once the solver plays. The display caps the frame rate, so the last two say more about
 speed. While the figures are shown the game draws continuously, which costs battery.
 
-On an iPhone, open the [start page](https://neyu703.github.io/2048/) in Safari and choose "Add to Home
-Screen". All three versions are then one app that starts full screen and works offline. The arrow in
-the top left corner leads back to the choice. A single version can be installed in the same way. New versions load by themselves. The board and your best scores stay in your
-browser. The dialog for size and seed names the running build, and `?log` in the address gives a
-button that shares a short diagnostics report.
+On an iPhone, open the [start page](https://neyu703.github.io/2048/) in Safari and choose "Add to
+Home Screen". All three versions are then one app that starts full screen and works offline. The
+arrow in the top left corner leads back to the choice. A single version can be installed in the same
+way. New versions load by themselves. The board and your best scores stay in your browser. The
+dialog for size and seed names the running build, and `?log` in the address gives a button that
+shares a short diagnostics report.
 
 ## Comparing side by side
 
 On a screen at least 1024 pixels wide the start page offers [all three at once](https://neyu703.github.io/2048/compare/):
-the same size and seed, and every key goes to all of them. With Turbo each version gets the same time per frame, so the
-faster one gets further. These games are saved apart from the
-normal ones. The three share one processor core there, so a slow one slows the others down:
-compare the time for drawing and for the solver, not the frame rate.
+the same size and seed, and every key goes to all of them.
+With Turbo each version gets the same time per frame, so the faster one gets further. These games are
+saved apart from the normal ones. The three share one processor core there, so a slow one slows the
+others down: compare the time for drawing and for the solver, not the frame rate.
 
 ## Comparing without a browser
 
@@ -72,6 +73,10 @@ cd react && pnpm solve 4 42 2000
 ## Developing
 
 A change to the game belongs into all three versions. How to build and test one is in its README.
+What only surrounds the game, such as the offline cache, is once in [`shared/`](shared). There is
+also the list of runs that the solver of every version has to play.
+
+`./build-site.sh` puts the start page and the three built versions into `dist/`, as the deployment does.
 
 A push to `develop` checks and builds all of them at the same time and deploys them together with
 `site/`, the start page. If one fails, nothing is deployed. Pages > Source must be "GitHub Actions".

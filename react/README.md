@@ -11,7 +11,7 @@ React and TypeScript, with Redux and SCSS. What the game can do is in the
 | `src/store/`      | The state in Redux, loading and saving                            |
 | `src/components/` | The interface: elements up to 20 × 20, a canvas for larger boards |
 | `src/controls.ts` | Keyboard, swipes and the loop that runs once per frame            |
-| `sw.template.js`  | The offline cache; the build fills in its files                   |
+| `vite.config.ts`  | The build, which fills in the files from `../shared/`             |
 
 ## Build and test
 

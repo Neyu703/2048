@@ -1,86 +1,17 @@
 //! A stroke typeface for the digits, so numbers look the same on every device and in the icons.
 
-/// The strokes of each digit as polylines on a grid 4 wide and 6 high.
-const OUTLINES: [&[&[(u8, u8)]]; 10] = [
-  &[&[
-    (1, 0),
-    (3, 0),
-    (4, 1),
-    (4, 5),
-    (3, 6),
-    (1, 6),
-    (0, 5),
-    (0, 1),
-    (1, 0),
-  ]],
-  &[&[(1, 1), (2, 0), (2, 6)], &[(1, 6), (3, 6)]],
-  &[&[(0, 1), (1, 0), (3, 0), (4, 1), (4, 2), (0, 6), (4, 6)]],
-  &[
-    &[(0, 1), (1, 0), (3, 0), (4, 1), (4, 2), (3, 3), (1, 3)],
-    &[(3, 3), (4, 4), (4, 5), (3, 6), (1, 6), (0, 5)],
-  ],
-  &[&[(3, 0), (0, 4), (4, 4)], &[(3, 0), (3, 6)]],
-  &[&[
-    (4, 0),
-    (0, 0),
-    (0, 3),
-    (3, 3),
-    (4, 4),
-    (4, 5),
-    (3, 6),
-    (1, 6),
-    (0, 5),
-  ]],
-  &[&[
-    (4, 1),
-    (3, 0),
-    (1, 0),
-    (0, 1),
-    (0, 5),
-    (1, 6),
-    (3, 6),
-    (4, 5),
-    (4, 4),
-    (3, 3),
-    (0, 3),
-  ]],
-  &[&[(0, 0), (4, 0), (1, 6)]],
-  &[
-    &[
-      (1, 3),
-      (0, 2),
-      (0, 1),
-      (1, 0),
-      (3, 0),
-      (4, 1),
-      (4, 2),
-      (3, 3),
-      (1, 3),
-    ],
-    &[
-      (1, 3),
-      (0, 4),
-      (0, 5),
-      (1, 6),
-      (3, 6),
-      (4, 5),
-      (4, 4),
-      (3, 3),
-    ],
-  ],
-  &[&[
-    (0, 5),
-    (1, 6),
-    (3, 6),
-    (4, 5),
-    (4, 1),
-    (3, 0),
-    (1, 0),
-    (0, 1),
-    (0, 2),
-    (1, 3),
-    (4, 3),
-  ]],
+/// The strokes of each digit as polylines on a grid 4 wide and 6 high, two characters per point.
+const OUTLINES: [&str; 10] = [
+  "103041453616050110",
+  "112026 1636",
+  "01103041420646",
+  "01103041423313 334445361605",
+  "300444 3036",
+  "400003334445361605",
+  "4130100105163645443303",
+  "004016",
+  "130201103041423313 1304051636454433",
+  "0516364541301001021343",
 ];
 
 /// Space between two digits, in grid units.
@@ -151,11 +82,14 @@ impl Lettering {
     for digit in digits(number) {
       let (trim, columns) = metrics(digit);
       let x0 = left + (pen - trim) * self.ux;
-      let place = |&(x, y): &(u8, u8)| (x0 + f64::from(x) * self.ux, top + f64::from(y) * self.uy);
+      let place = |point: &[u8]| {
+        let [x, y] = [point[0], point[1]].map(|digit| f64::from(digit - b'0'));
+        (x0 + x * self.ux, top + y * self.uy)
+      };
       out.extend(
         OUTLINES[digit]
-          .iter()
-          .map(|line| line.iter().map(place).collect()),
+          .split(' ')
+          .map(|line| line.as_bytes().chunks(2).map(place).collect()),
       );
       pen += columns + GAP;
     }

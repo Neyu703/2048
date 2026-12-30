@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, test } from 'vitest'
 import { letter } from '../src/engine/digits.ts'
 import {
@@ -216,22 +217,13 @@ describe('save', () => {
 })
 
 describe('solver', () => {
-  /** The same table is in `rust/tests/speed.rs`. */
-  it.each([
-    [3, 1, 149, 1944, 16176821250273097948n],
-    [4, 42, 300, 4588, 1534898488565048016n],
-    [4, 7, 300, 4528, 1913196934155388078n],
-    [5, 42, 300, 4548, 13215119800768473746n],
-    [8, 42, 300, 18364, 1919427911068771540n],
-    [10, 42, 300, 26056, 8603156264507617554n],
-    [20, 42, 300, 74568, 16824146558596232787n],
-    [100, 42, 300, 4515152, 1540854200112873802n],
-    [230, 42, 300, 26234644, 11755567702839931720n],
-  ])(
-    'plays %i × %i like Rust does',
-    (side, seed, moves, score, print) => {
-      const game = solve(side, seed, 300)
-      expect([game.moves, game.score, fingerprint(game)]).toEqual([moves, score, print])
+  const runs = readFileSync('../shared/runs.txt', 'utf8').trim().split('\n')
+  it.each(runs)(
+    'plays %s like the other versions do',
+    (run) => {
+      const [side, seed, most, ...expected] = run.split(' ').map(BigInt)
+      const game = solve(Number(side), Number(seed), Number(most))
+      expect([BigInt(game.moves), BigInt(game.score), fingerprint(game)]).toEqual(expected)
     },
     20_000,
   )

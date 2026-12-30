@@ -239,14 +239,6 @@ pub fn restore(mut model: Session, data: [u8]) -> bool {
     true
 }
 
-/// True while tiles move or the solver plays; the page must not reload then.
-@export("is_sliding")
-pub fn is_sliding(handle: u64) -> bool {
-    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
-    defer { std.hot.box_put<State>(handle, move s) }
-    s.motion.sliding || s.model.auto || s.model.crossing()
-}
-
 /// Empties the frame rate window, for a page that was out of sight.
 @export("reset_meter")
 pub fn reset_meter(handle: u64) {

@@ -1,5 +1,5 @@
 // The only hand-written JavaScript: what Blood's browser host does not offer yet.
-import { keepFresh } from './update.js'
+import './update.js'
 
 // Beside the other versions the game has a save of its own.
 const STORE = location.search.startsWith('?compare') ? 'blood-2048-compare' : 'blood-2048'
@@ -200,7 +200,6 @@ const attach = (wasm, handle) => {
 
   wasm.seed_game(handle, crypto.getRandomValues(new BigUint64Array(1))[0])
   load()
-  keepFresh(() => wasm.is_sliding(handle) !== 0, save)
   return {
     before: () => { if (vsync) wasm.stamp_frame(handle, BigInt(Math.round(vsync * 1e6))) },
     after: () => {

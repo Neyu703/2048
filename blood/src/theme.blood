@@ -24,20 +24,34 @@ pub struct TileColours {
     pub rim: u32
 }
 
+/// Fill, ink and rim by exponent, from 2 upwards. Past gold come fire, plum, night and sea.
+const TILES: [[u32; 3]; 20] = [
+    [0xf3e9e2, DARK_INK, 0xf3e9e2]
+    [0xedcdbf, DARK_INK, 0xedcdbf]
+    [0xf2a78d, DARK_INK, 0xf2a78d]
+    [0xee8468, DARK_INK, 0xee8468]
+    [0xe4604f, DARK_INK, 0xe4604f]
+    [0xc62f39, LIGHT_INK, 0xc62f39]
+    [0xa81e33, LIGHT_INK, 0xcb4a5c]
+    [0x8c1430, LIGHT_INK, 0xc04058]
+    [0x72102d, LIGHT_INK, 0xb83a56]
+    [0x560c28, LIGHT_INK, 0xb23454]
+    [0xf5b942, DARK_INK, 0xffe0a0]
+    [0xffd36b, DARK_INK, 0xfff0c4]
+    [0xfff0c4, DARK_INK, 0xf5b942]
+    [0xff9a5c, DARK_INK, 0xffd0a8]
+    [0xe8628a, DARK_INK, 0xffb0c6]
+    [0xa03a78, LIGHT_INK, 0xdc84b6]
+    [0x6e3a8e, LIGHT_INK, 0xb084d2]
+    [0x48418c, LIGHT_INK, 0x8c86d4]
+    [0x7cc4d8, DARK_INK, 0xc0e8f2]
+    [0xffffff, DARK_INK, 0xf5b942]
+]
+
 pub fn tile_colours(value: u32) -> TileColours {
-    if value <= 2 { return TileColours { fill: 0xf3e9e2, ink: DARK_INK, rim: 0xf3e9e2 } }
-    if value == 4 { return TileColours { fill: 0xedcdbf, ink: DARK_INK, rim: 0xedcdbf } }
-    if value == 8 { return TileColours { fill: 0xf2a78d, ink: DARK_INK, rim: 0xf2a78d } }
-    if value == 16 { return TileColours { fill: 0xee8468, ink: DARK_INK, rim: 0xee8468 } }
-    if value == 32 { return TileColours { fill: 0xe4604f, ink: DARK_INK, rim: 0xe4604f } }
-    if value == 64 { return TileColours { fill: 0xc62f39, ink: LIGHT_INK, rim: 0xc62f39 } }
-    if value == 128 { return TileColours { fill: 0xa81e33, ink: LIGHT_INK, rim: 0xcb4a5c } }
-    if value == 256 { return TileColours { fill: 0x8c1430, ink: LIGHT_INK, rim: 0xc04058 } }
-    if value == 512 { return TileColours { fill: 0x72102d, ink: LIGHT_INK, rim: 0xb83a56 } }
-    if value == 1024 { return TileColours { fill: 0x560c28, ink: LIGHT_INK, rim: 0xb23454 } }
-    if value == 2048 { return TileColours { fill: 0xf5b942, ink: DARK_INK, rim: 0xffe0a0 } }
-    if value == 4096 { return TileColours { fill: 0xffd36b, ink: DARK_INK, rim: 0xfff0c4 } }
-    TileColours { fill: 0xfff0c4, ink: DARK_INK, rim: 0xf5b942 }
+    let step = std.num.max<u32>(value, 2).trailing_zeros().to_u64() - 1
+    let tile = TILES[std.num.min<u64>(step, TILES.len() - 1)]
+    TileColours { fill: tile[0], ink: tile[1], rim: tile[2] }
 }
 
 pub fn paint(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }

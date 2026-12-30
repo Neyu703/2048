@@ -2,7 +2,7 @@
 /// The site build runs `blood run blood2048.icon.main`.
 namespace blood2048.icon
 
-const SIZES: [u32; 2] = [180, 512]
+const SIZES: [u32; 3] = [180, 192, 512]
 
 /// Distance from (`px`, `py`) to the segment `s`.
 fn distance(s: blood2048.Segment, px: f32, py: f32) -> f32 {
