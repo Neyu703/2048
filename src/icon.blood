@@ -84,10 +84,11 @@ fn scanlines(width: u32, height: u32, lines: Vec<blood2048.Segment>, stroke: f32
     out
 }
 
-/// The scanlines of the icon.
+/// The scanlines of the icon. Coloured digits on a dark ground: iOS replaces the ground in dark
+/// mode and keeps the digits.
 pub fn pixels(size: u32) -> Vec<u8> {
     let (lines, stroke) = strokes(size.to_f32())
-    scanlines(size, size, lines, stroke, blood2048.ACCENT, blood2048.LIGHT_INK)
+    scanlines(size, size, lines, stroke, blood2048.STAGE, blood2048.ACCENT_HOVER)
 }
 
 fn chunk(mut png: std.bytes.Bytes, kind: str, data: [u8]) {

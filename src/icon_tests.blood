@@ -1,15 +1,15 @@
 namespace blood2048.icon
 
-test "the icon draws light digits on the accent colour" {
+test "the icon draws coloured digits on a dark ground" {
     let data = pixels(180)
     assert data.len() == 180 * (1 + 180 * 3)
     // The corner is plain background, and some pixels carry the digits.
-    assert data[1] == 0xb3 && data[2] == 0x22 && data[3] == 0x3a
-    let light: u64 = 0
+    assert data[1] == 0x16 && data[2] == 0x10 && data[3] == 0x11
+    let coloured: u64 = 0
     for byte in data {
-        if byte == 0xf6 { light += 1 }
+        if byte == 0xc4 { coloured += 1 }
     }
-    assert light > 500
+    assert coloured > 500
 }
 
 test "the file is a PNG ending in an end chunk" {
