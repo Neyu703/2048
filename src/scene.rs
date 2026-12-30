@@ -250,11 +250,18 @@ fn number(value: u64, at: Point, width: f64, height: f64, ink: Rgb) -> Shape {
 }
 
 fn score(label: &str, value: u64, at: Rect) -> [Shape; 3] {
-  let x = at.centre().0;
+  let (x, h) = (at.centre().0, at.h);
+  let size = (h * 0.2).clamp(13.0, 15.0);
   [
     rect(at, RADIUS, theme::PANEL),
-    text(label, (x, at.y + 16.0), 13.0, 500, theme::TEXT_MUTED),
-    number(value, (x, at.y + 38.0), at.w - 24.0, 15.0, theme::TEXT),
+    text(label, (x, at.y + h * 0.29), size, 500, theme::TEXT_MUTED),
+    number(
+      value,
+      (x, at.y + h * 0.68),
+      at.w - 24.0,
+      h * 0.27,
+      theme::TEXT,
+    ),
   ]
 }
 
@@ -262,7 +269,7 @@ fn button(control: &Control, pointer: Pointer) -> Vec<Shape> {
   let active = Some(control.action);
   // Four buttons share a row, so long labels have to shrink on narrow phones.
   let widest = (control.rect.w - 8.0) / (0.62 * control.label.chars().count() as f64);
-  let size = widest.min(16.0);
+  let size = widest.min((control.rect.h * 0.25).clamp(16.0, 18.0));
   let label = |ink| {
     text(
       control.label.as_str(),

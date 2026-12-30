@@ -126,9 +126,14 @@ fn everything_fits_without_overlap() {
 }
 
 #[test]
-fn an_iphone_14_plus_uses_its_width() {
+fn the_page_is_filled() {
   let layout = Layout::new(428.0, 845.0, 4);
-  assert!((layout.board.w - 404.0).abs() < 1e-9);
+  assert!((layout.board.w - 412.0).abs() < 1e-9);
+  let below = 845.0 - layout.note.y - layout.note.h;
+  assert!(layout.title.y < 40.0 && below < 40.0, "bands stay empty");
+  let desktop = Layout::new(1920.0, 950.0, 4);
+  assert!((desktop.board.w - 926.0).abs() < 1e-9);
+  assert!(desktop.actions[0].h > 70.0 && desktop.title.w > 280.0);
 }
 
 #[test]

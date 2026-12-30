@@ -460,6 +460,18 @@ fn small_tiles_slide_for_players_and_for_the_solver() {
   app.note_thinking(1, 50.0);
   assert!(app.crossing(2200.0), "thinking does not shorten the slide");
   assert!(!app.crossing(2230.0));
+  let moves = |app: &App| save::decode(&app.save()).unwrap().game.moves;
+  let before = moves(&app);
+  let sliding = small_tiles(&app, 2100.0);
+  assert!(app.auto_step(2100.0));
+  app.note_thinking(1, 50.0);
+  assert_eq!(moves(&app), before + 1, "the solver does not wait");
+  assert_eq!(
+    small_tiles(&app, 2100.0),
+    sliding,
+    "the slide goes on undisturbed"
+  );
+  assert!(!app.crossing(2230.0));
   app.set_reduced_motion(true);
   assert!(app.auto_step(3000.0) && !app.crossing(3000.0));
 }

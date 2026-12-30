@@ -41,6 +41,8 @@ pub struct Setup {
 struct Auto {
   moves: u32,
   ms: f64,
+  /// The last move made small tiles set off.
+  set_off: bool,
 }
 
 /// Boards larger than this are described in one sentence instead of cell by cell.
@@ -276,7 +278,8 @@ impl App {
     self.auto.is_some()
   }
 
-  /// One move of the solver. False once there is none left, which also ends its run.
+  /// One move of the solver. It never waits for small tiles: they finish their slide while the game
+  /// goes on, and the next slide shows the move that is then the latest. False once there is none left, which also ends its run.
   pub fn auto_step(&mut self, now: f64) -> bool {
     if self.auto.is_none() {
       return false;
@@ -286,27 +289,33 @@ impl App {
       self.auto = None;
       return false;
     };
-    let crossing = self
-      .crowded()
-      .then(|| Motion::crowd(self.session.game.trips(dir), now));
+    let crowded = self.crowded();
+    let sets_off = crowded && !self.crossing(now);
+    if sets_off {
+      self.motion = Motion::crowd(self.session.game.trips(dir), now);
+    }
     self.session.game.turn(dir);
-    self.show(&[], now);
-    if let Some(crossing) = crossing {
-      self.motion = crossing;
+    if !crowded {
+      self.show(&[], now);
+    }
+    if let Some(auto) = &mut self.auto {
+      auto.set_off = sets_off;
     }
     true
   }
 
-  /// Small tiles are still sliding; the solver waits for them, or nobody could see them move.
+  /// Small tiles are still sliding.
   pub fn crossing(&self, now: f64) -> bool {
     self.motion.crossing(now).is_some()
   }
 
   /// Adds the time `moves` moves of the solver took.
   pub fn note_thinking(&mut self, moves: u32, ms: f64) {
-    // The tiles set off once the solver has made up its mind.
-    self.motion.delay(ms);
     if let Some(auto) = &mut self.auto {
+      // The tiles set off once the solver has made up its mind.
+      if auto.set_off {
+        self.motion.delay(ms);
+      }
       auto.moves += moves;
       auto.ms += ms;
       let average = auto.ms / f64::from(auto.moves.max(1));
