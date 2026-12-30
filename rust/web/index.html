@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>2048 in Rust</title>
+<meta name="description" content="The 2048 sliding puzzle, written in Rust. Works offline.">
+<meta property="og:title" content="2048 in Rust">
+<meta property="og:description" content="Slide, merge, reach 2048. Written in Rust, running as WebAssembly.">
+<meta property="og:image" content="https://neyu703.github.io/rust-2048/icon-512.png">
+<meta name="build" content="{{BUILD}}">
+<meta name="theme-color" content="{{STAGE}}">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="2048 Rust">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="apple-touch-startup-image" href="splash-1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="{{WASM}}" as="fetch" crossorigin>
+<style>
+  html, body { margin: 0; overflow: hidden; overscroll-behavior: none; background: {{STAGE}}; color: {{TEXT}}; font: 16px/1.5 system-ui, sans-serif }
+  /* No scrolling, zooming by double tap, selecting or long-press menu: every gesture belongs to the game. */
+  * { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent }
+  body { position: fixed; top: 0; left: 0; width: 100%; height: 100vh; height: 100dvh; box-sizing: border-box;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+  #stage { position: relative; height: 100% }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+  /* The canvas paints the buttons; these real ones bring focus, keyboard and VoiceOver. */
+  .control { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: transparent; cursor: pointer; outline: none }
+  .control[aria-disabled=true] { cursor: default }
+  .control:focus-visible { outline: 2px solid {{TEXT}}; outline-offset: 2px }
+  #size { position: absolute; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; border-radius: 8px }
+  #size::-webkit-slider-thumb { -webkit-appearance: none; width: var(--handle); height: 44px; background: none }
+  #size::-moz-range-thumb { width: var(--handle); height: 44px; border: 0; background: none }
+  #size::-moz-range-track { background: none }
+  /* At least 16px, or iOS zooms in on focus. */
+  #seed { position: absolute; box-sizing: border-box; margin: 0; padding: 0 14px; border: 0; border-radius: 8px; background: none; color: {{TEXT}}; font: 600 17px system-ui, sans-serif; user-select: text; -webkit-user-select: text; touch-action: manipulation }
+  #seed::placeholder { color: {{TEXT_MUTED}}; opacity: 1; font-weight: 500 }
+  #size:focus-visible, #seed:focus { outline: 2px solid {{TEXT}}; outline-offset: 2px }
+  .spoken, #status { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+  .notice { position: fixed; inset: 40% 16px auto; margin: 0; text-align: center }
+  .notice button { display: block; min-height: 48px; min-width: 144px; margin: 12px auto 0; border: 0; border-radius: 8px; background: {{ACCENT}}; color: {{LIGHT_INK}}; font: 600 16px system-ui; touch-action: manipulation }
+  [hidden] { display: none !important }
+</style>
+<div id="stage">
+  <canvas id="canvas" role="img" aria-label="Board"></canvas>
+  <input id="size" type="range" step="1" aria-label="Cells per side" hidden>
+  <input id="seed" type="text" inputmode="numeric" maxlength="9" autocomplete="off" enterkeyhint="go" placeholder="Random" aria-label="Seed" hidden>
+  <p id="status" role="status"></p>
+</div>
+<p id="loading" class="notice">Loading…</p>
+<noscript><p class="notice">This game needs JavaScript and WebAssembly.</p></noscript>
+<div id="failed" class="notice" role="alert" hidden>The game could not load. Check your connection.<button type="button">Reload</button></div>
+<script type="module">
+  // A cached page may name a build that has been replaced since: fetch the page past the cache, once by itself.
+  const RETRY = 'rust-2048-retry'
+  const reload = () => fetch(location.href, { cache: 'reload' }).catch(() => {}).finally(() => location.reload())
+  document.querySelector('#failed button').onclick = reload
+  const loading = document.getElementById('loading')
+  try {
+    // Diagnostics: a button that shares a one-screen report.
+    if (new URLSearchParams(location.search).has('log')) await import('./log.js?key=rust-2048&build={{BUILD}}')
+    const { default: start } = await import('./{{SCRIPT}}')
+    await start({ module_or_path: '{{WASM}}' })
+    loading.remove()
+    try { sessionStorage.removeItem(RETRY) } catch { /* storage is blocked */ }
+  } catch (error) {
+    console.error(error)
+    let retry = false
+    try {
+      retry = navigator.onLine && !sessionStorage.getItem(RETRY)
+      if (retry) sessionStorage.setItem(RETRY, '1')
+    } catch { /* no storage, so no guard against loops: leave it to the button */ }
+    if (retry) reload()
+    else {
+      loading.remove()
+      document.getElementById('failed').hidden = false
+    }
+  }
+</script>
+</html>
