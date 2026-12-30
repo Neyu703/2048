@@ -141,7 +141,9 @@ fn note(mut v: ui.View<Msg>, s: Session, l: Layout) {
             let y = l.note.y + (i / l.columns).to_f32() * h
             v.col_at("figure", i, centred(Rect { x, y, w, h })) { v =>
                 text(mut v, "label", shown[i].label, 12.0, ui.FACE_MEDIUM, TEXT_MUTED)
-                text(mut v, "value", shown[i].value, 14.0, ui.FACE_SEMIBOLD, TEXT)
+                // "33.94 ms" has to fit a sixth of a narrow phone.
+                let size = std.num.min<f32>(14.0, w / (0.56 * count_chars(shown[i].value).to_f32()))
+                text(mut v, "value", shown[i].value, size, ui.FACE_SEMIBOLD, TEXT)
             }
         }
         return
@@ -275,6 +277,10 @@ fn is_merge(s: Session, at: u64) -> bool {
     false
 }
 
+/// Names a spring of tile `id`. Blood 0.0.26 can mix up names of eight characters or more that differ
+/// in the first one, and ids get that long on a board of a million cells: the last six digits do.
+fn spring_name(kind: str, id: u32) -> str { "$kind${id % 1_000_000}" }
+
 fn tile(mut v: ui.View<Msg>, s: Session, l: Layout, t: Tile, at: u64) {
     let column = (at % s.game.side).to_f32()
     let row = (at / s.game.side).to_f32()
@@ -283,11 +289,11 @@ fn tile(mut v: ui.View<Msg>, s: Session, l: Layout, t: Tile, at: u64) {
     // The solver is faster than any slide could be.
     if !s.auto {
         // Springs run in grid units, so resizing the window never makes tiles slide.
-        column = v.spring("x${t.id}", column, motion.LEAD)
-        row = v.spring("y${t.id}", row, motion.LEAD)
+        column = v.spring(spring_name("x", t.id), column, motion.LEAD)
+        row = v.spring(spring_name("y", t.id), row, motion.LEAD)
         // A merged tile starts oversized and settles (a pop); a fresh one grows from small.
         let start: f32 = if !appearing { 1.0 } else if is_merge(s, at) { 1.18 } else { 0.4 }
-        scale = v.spring("p${t.id}", start, motion.POP)
+        scale = v.spring(spring_name("p", t.id), start, motion.POP)
     }
     let colours = tile_colours(t.value)
     let st = v.style(ui.Style {

@@ -422,3 +422,12 @@ test "the new exports answer for known and unknown handles" {
     assert !is_sliding(h)
     reset_meter(h)
 }
+
+test "the springs of a tile are told apart, however many tiles came before it" {
+    for id in [1u32, 999_999, 1_000_000, 5_123_456, 4_294_967_295] {
+        let column = ui.key(spring_name("x", id))
+        let row = ui.key(spring_name("y", id))
+        let scale = ui.key(spring_name("p", id))
+        assert column != row && column != scale && row != scale
+    }
+}
