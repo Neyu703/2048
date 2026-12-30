@@ -29,13 +29,23 @@
   .control { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: transparent; cursor: pointer; outline: none }
   .control[aria-disabled=true] { cursor: default }
   .control:focus-visible { outline: 2px solid {{TEXT}}; outline-offset: 2px }
+  #size { position: absolute; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; border-radius: 8px }
+  #size::-webkit-slider-thumb { -webkit-appearance: none; width: var(--handle); height: 44px; background: none }
+  #size::-moz-range-thumb { width: var(--handle); height: 44px; border: 0; background: none }
+  #size::-moz-range-track { background: none }
+  /* At least 16px, or iOS zooms in on focus. */
+  #seed { position: absolute; box-sizing: border-box; margin: 0; padding: 0 14px; border: 0; border-radius: 8px; background: none; color: {{TEXT}}; font: 600 17px system-ui, sans-serif; user-select: text; -webkit-user-select: text; touch-action: manipulation }
+  #seed::placeholder { color: {{TEXT_MUTED}}; opacity: 1; font-weight: 500 }
+  #size:focus-visible, #seed:focus { outline: 2px solid {{TEXT}}; outline-offset: 2px }
   .spoken, #status { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
   .notice { position: fixed; inset: 40% 16px auto; margin: 0; text-align: center }
   .notice button { display: block; min-height: 48px; min-width: 144px; margin: 12px auto 0; border: 0; border-radius: 8px; background: {{ACCENT}}; color: {{LIGHT_INK}}; font: 600 16px system-ui; touch-action: manipulation }
-  [hidden] { display: none }
+  [hidden] { display: none !important }
 </style>
 <div id="stage">
   <canvas id="canvas" role="img" aria-label="Board"></canvas>
+  <input id="size" type="range" step="1" aria-label="Cells per side" hidden>
+  <input id="seed" type="text" inputmode="numeric" maxlength="9" autocomplete="off" enterkeyhint="go" placeholder="Random" aria-label="Seed" hidden>
   <p id="status" role="status"></p>
 </div>
 <p id="loading" class="notice">Loading…</p>

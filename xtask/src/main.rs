@@ -67,6 +67,7 @@ fn build() -> Result {
   let colours = [
     ("{{STAGE}}", theme::STAGE),
     ("{{TEXT}}", theme::TEXT),
+    ("{{TEXT_MUTED}}", theme::TEXT_MUTED),
     ("{{ACCENT}}", theme::ACCENT),
     ("{{LIGHT_INK}}", theme::LIGHT_INK),
   ];

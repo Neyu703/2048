@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use rust_2048::playout::playout;
 
-const SEED: u64 = 2048;
+const SEED: u32 = 2048;
 /// Python takes a few seconds for these; Rust gets more, so that both can be timed well.
 const PYTHON_MOVES: u32 = 200_000;
 const RUST_MOVES: u32 = 10_000_000;

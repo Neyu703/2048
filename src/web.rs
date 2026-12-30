@@ -4,31 +4,50 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use js_sys::futures::spawn_local;
+use wasm_bindgen::Clamped;
 use wasm_bindgen::prelude::*;
 use web_sys::{
   CanvasRenderingContext2d, Document, Event, EventTarget, HtmlButtonElement, HtmlCanvasElement,
-  HtmlElement, KeyboardEvent, MediaQueryList, MouseEvent, PointerEvent, RegistrationOptions,
-  ResizeObserver, ServiceWorkerContainer, ServiceWorkerRegistration, ServiceWorkerUpdateViaCache,
-  VisibilityState, Window,
+  HtmlElement, HtmlInputElement, ImageData, KeyboardEvent, MediaQueryList, MouseEvent,
+  PointerEvent, RegistrationOptions, ResizeObserver, ServiceWorkerContainer,
+  ServiceWorkerRegistration, ServiceWorkerUpdateViaCache, VisibilityState, Window,
 };
 
 use crate::app::{App, Command, key_command};
 use crate::game::Dir;
+use crate::game::short_seed;
 use crate::layout::Rect;
 use crate::meter::Meter;
 use crate::playout::playout;
-use crate::scene::{Action, Painted, Shape};
+use crate::save::decode;
+use crate::scene::{Action, HANDLE, Painted, Shape, share_of, side_at, spoken};
 use crate::theme::css;
 
 /// The page shares its origin with other games, so the key names this one.
 const STORE: &str = "rust-2048";
 const FONT: &str = "system-ui, -apple-system, sans-serif";
-const ACTIONS: [Action; 4] = [
+/// A save this version cannot read is put aside here before anything overwrites it.
+const UNREADABLE: &str = "rust-2048-unreadable";
+/// In tab order. The buttons of the dialog follow those of the game.
+const ACTIONS: [Action; 11] = [
   Action::Meter,
   Action::KeepGoing,
   Action::NewGame,
   Action::Undo,
+  Action::Auto,
+  Action::Setup,
+  Action::Smaller,
+  Action::Larger,
+  Action::SameSeed,
+  Action::Start,
+  Action::Cancel,
 ];
+/// While the solver plays, saving and describing every move would only cost time.
+const AUTO_SAVE_MS: f64 = 1000.0;
+/// The slider moves in this many steps, spread by `side_at`.
+const SLIDER_STEPS: f64 = 1000.0;
+/// Pause between the solver's moves for people who asked for less motion.
+const CALM_MS: f64 = 250.0;
 /// Long enough for a clock that some browsers round to a millisecond.
 const ENGINE_MS: f64 = 40.0;
 const ENGINE_MOVES: u32 = 5000;
@@ -49,8 +68,15 @@ struct Ui {
   canvas: HtmlCanvasElement,
   context: CanvasRenderingContext2d,
   status: HtmlElement,
-  buttons: [(Action, HtmlButtonElement); 4],
+  buttons: Vec<(Action, HtmlButtonElement)>,
+  /// The dialog's slider and seed field.
+  size: HtmlInputElement,
+  seed: HtmlInputElement,
   app: App,
+  /// When the solver last moved and its game was last saved.
+  solved: f64,
+  saved: f64,
+  save_every: f64,
   /// Painting is requested on demand, so an idle game costs no battery.
   frame: Option<Closure<dyn FnMut(f64)>>,
   frame_pending: bool,
@@ -92,6 +118,48 @@ fn button(document: &Document, label: &str, class: &str) -> Result<HtmlButtonEle
   Ok(button)
 }
 
+const fn flag(value: bool) -> &'static str {
+  if value { "true" } else { "false" }
+}
+
+/// Lays an element of the page over its painted counterpart.
+fn place(element: &HtmlElement, rect: Rect) -> Result {
+  let style = element.style();
+  style.set_property("left", &format!("{}px", rect.x))?;
+  style.set_property("top", &format!("{}px", rect.y))?;
+  style.set_property("width", &format!("{}px", rect.w))?;
+  style.set_property("height", &format!("{}px", rect.h))
+}
+
+thread_local! {
+  /// Holds a huge board at one pixel per cell before it is stretched.
+  static SMALL: RefCell<Option<CanvasRenderingContext2d>> = const { RefCell::new(None) };
+}
+
+fn small(side: u32) -> Result<CanvasRenderingContext2d> {
+  SMALL.with_borrow_mut(|kept| {
+    let context = match kept.take() {
+      Some(context) => context,
+      None => {
+        let document = web_sys::window().and_then(|window| window.document());
+        let document = document.ok_or_else(|| missing("document"))?;
+        let canvas: HtmlCanvasElement = document.create_element("canvas")?.unchecked_into();
+        let context = canvas.get_context("2d")?;
+        context
+          .ok_or_else(|| missing("canvas context"))?
+          .unchecked_into()
+      }
+    };
+    if let Some(canvas) = context.canvas()
+      && canvas.width() != side
+    {
+      canvas.set_width(side);
+      canvas.set_height(side);
+    }
+    Ok(kept.insert(context).clone())
+  })
+}
+
 fn paint(context: &CanvasRenderingContext2d, painted: &Painted) -> Result {
   let round = |rect: Rect, radius: f64| {
     context.begin_path();
@@ -103,6 +171,21 @@ fn paint(context: &CanvasRenderingContext2d, painted: &Painted) -> Result {
       round(*rect, *radius)?;
       context.set_fill_style_str(&css(*fill));
       context.fill();
+    }
+    Shape::Squares { squares, fill } => {
+      context.set_fill_style_str(&css(*fill));
+      for square in squares {
+        context.fill_rect(square.x, square.y, square.w, square.h);
+      }
+    }
+    Shape::Pixels { rect, side, rgba } => {
+      let image = ImageData::new_with_u8_clamped_array(Clamped(rgba), *side as u32)?;
+      let small = small(*side as u32)?;
+      small.put_image_data(&image, 0.0, 0.0)?;
+      let source = small.canvas().ok_or_else(|| missing("canvas"))?;
+      context.set_image_smoothing_enabled(false);
+      let Rect { x, y, w, h } = *rect;
+      context.draw_image_with_html_canvas_element_and_dw_and_dh(&source, x, y, w, h)?;
     }
     Shape::Border {
       rect,
@@ -192,21 +275,28 @@ impl Ui {
       let control = controls.iter().find(|control| control.action == *action);
       button.set_hidden(control.is_none());
       let Some(control) = control else { continue };
-      let style = button.style();
-      style.set_property("left", &format!("{}px", control.rect.x))?;
-      style.set_property("top", &format!("{}px", control.rect.y))?;
-      style.set_property("width", &format!("{}px", control.rect.w))?;
-      style.set_property("height", &format!("{}px", control.rect.h))?;
+      place(button, control.rect)?;
       // Not `disabled`: that would throw the keyboard focus away.
-      let disabled = if control.enabled { "false" } else { "true" };
-      button.set_attribute("aria-disabled", disabled)?;
-      if *action == Action::Meter {
-        let shown = if self.app.meter_shown() {
-          "true"
-        } else {
-          "false"
-        };
-        button.set_attribute("aria-pressed", shown)?;
+      button.set_attribute("aria-disabled", flag(!control.enabled))?;
+      match action {
+        Action::Meter => button.set_attribute("aria-pressed", flag(self.app.meter_shown()))?,
+        Action::Auto => button.set_attribute("aria-pressed", flag(self.app.auto()))?,
+        _ => {}
+      }
+    }
+    let setup = self.app.setup();
+    self.size.set_hidden(setup.is_none());
+    self.seed.set_hidden(setup.is_none());
+    if let Some(setup) = setup {
+      let layout = &self.app.layout().setup;
+      place(&self.size, layout.slider)?;
+      place(&self.seed, layout.seed)?;
+      let step = share_of(setup.side) * SLIDER_STEPS;
+      self.size.set_value(&step.round().to_string());
+      let spoken = format!("{0} by {0}", setup.side);
+      self.size.set_attribute("aria-valuetext", &spoken)?;
+      if self.seed.value() != setup.seed {
+        self.seed.set_value(&setup.seed);
       }
     }
     self
@@ -243,6 +333,7 @@ impl Ui {
   /// Draws one frame; `vsync` is when the browser started it.
   fn on_frame(&mut self, vsync: f64) -> Result {
     self.frame_pending = false;
+    self.solve(vsync)?;
     let now = self.now();
     self.paint(now)?;
     let draw = self.now() - now;
@@ -255,18 +346,59 @@ impl Ui {
     Ok(())
   }
 
+  /// Lets the solver make its move for this frame, if it is playing.
+  fn solve(&mut self, vsync: f64) -> Result {
+    if !self.app.auto() || (self.app.reduced_motion() && vsync - self.solved < CALM_MS) {
+      return Ok(());
+    }
+    self.solved = vsync;
+    let start = self.now();
+    let goes_on = self.app.auto_step(start);
+    let end = self.now();
+    self.app.note_thinking(1, end - start);
+    if !goes_on || end - self.saved >= self.save_every {
+      let before = self.now();
+      self.changed()?;
+      self.saved = self.now();
+      // Saving a huge board takes long, so it then happens less often.
+      self.save_every = AUTO_SAVE_MS.max(50.0 * (self.saved - before));
+    }
+    Ok(())
+  }
+
+  /// Saves the game and tells the page about it.
+  fn changed(&self) -> Result {
+    self.save();
+    if !self.app.auto() {
+      self.status.set_text_content(Some(&self.app.announcement()));
+    }
+    self.sync()
+  }
+
   fn run(&mut self, command: Command) -> Result {
     self.touched = true;
-    if self.app.run(command, self.now()) {
-      self.save();
-      self.status.set_text_content(Some(&self.app.announcement()));
-      self.sync()?;
-    }
+    let dialog = self.app.setup().is_some();
+    let changed = self.app.run(command, self.now());
     if command == Command::Press(Action::Meter) {
       self.measure_engine();
+    }
+    if changed {
+      self.changed()?;
+    } else {
       self.sync()?;
     }
+    // The focused button may just have disappeared, so the dialog takes and returns the focus.
+    match (dialog, self.app.setup().is_some()) {
+      (false, true) => self.size.focus()?,
+      (true, false) => self.focus(Action::Setup)?,
+      _ => {}
+    }
     self.request_frame()
+  }
+
+  fn focus(&self, action: Action) -> Result {
+    let button = self.buttons.iter().find(|(other, _)| *other == action);
+    button.map_or(Ok(()), |(_, button)| button.focus())
   }
 
   /// Times the rules on this device, once each time the figures are switched on.
@@ -277,14 +409,14 @@ impl Ui {
     };
     let clock = self.window.performance();
     let now = || clock.as_ref().map_or(f64::MAX, |clock| clock.now());
-    let (mut moves, mut seed) = (0, 0);
+    let (mut moves, mut checksum) = (0, 0);
     while now() - start < ENGINE_MS {
-      seed = playout(seed, ENGINE_MOVES);
+      checksum ^= playout(moves, ENGINE_MOVES);
       moves += ENGINE_MOVES;
     }
     // The checksum is used, so the work cannot be optimised away.
-    let measured = (moves > 0 && seed != 0).then(|| f64::from(moves) * 1000.0 / (now() - start));
-    *meter = Meter::new(measured);
+    let measured = (checksum != 0).then(|| f64::from(moves) * 1000.0 / (now() - start));
+    *meter = Meter::new(measured, None);
   }
 
   /// Storage may be blocked or full; then the game goes on without saving.
@@ -327,6 +459,23 @@ fn listen_to_input(ui: &Shared) -> Result {
 
   let shared = ui.clone();
   listen(&window, "keydown", move |event: KeyboardEvent| {
+    let input = event
+      .target()
+      .and_then(|target| target.dyn_into::<HtmlInputElement>().ok());
+    if let Some(input) = input {
+      let on_slider = input.type_() == "range";
+      // The slider and the seed field need every other key themselves.
+      let action = match event.key().as_str() {
+        "Enter" => Action::Start,
+        "Escape" => Action::Cancel,
+        "ArrowLeft" | "ArrowDown" if on_slider => Action::Smaller,
+        "ArrowRight" | "ArrowUp" if on_slider => Action::Larger,
+        _ => return,
+      };
+      event.prevent_default();
+      with(&shared, |ui| ui.run(Command::Press(action)));
+      return;
+    }
     if event.alt_key() || event.ctrl_key() || event.meta_key() {
       return;
     }
@@ -394,6 +543,28 @@ fn listen_to_input(ui: &Shared) -> Result {
     })?;
   }
 
+  let (size, seed) = {
+    let ui = ui.borrow();
+    (ui.size.clone(), ui.seed.clone())
+  };
+  let shared = ui.clone();
+  listen(&size, "input", move |_: Event| {
+    with(&shared, |ui| {
+      if let Ok(step) = ui.size.value().parse::<f64>() {
+        ui.app.set_side(side_at(step / SLIDER_STEPS));
+      }
+      ui.sync()?;
+      ui.request_frame()
+    });
+  })?;
+  let shared = ui.clone();
+  listen(&seed, "input", move |_: Event| {
+    with(&shared, |ui| {
+      ui.app.set_seed(&ui.seed.value());
+      ui.sync()
+    });
+  })?;
+
   let shared = ui.clone();
   listen(&stage, "click", move |event: MouseEvent| {
     with(&shared, |ui| {
@@ -440,6 +611,9 @@ fn listen_to_page(ui: &Shared) -> Result {
   let shared = ui.clone();
   listen(&document, "visibilitychange", move |_: Event| {
     with(&shared, |ui| {
+      if ui.app.auto() {
+        ui.save();
+      }
       ui.update_if_idle()?;
       ui.frame_pending = false;
       if let Some(meter) = ui.app.meter() {
@@ -504,6 +678,18 @@ fn look_for_update(registration: &ServiceWorkerRegistration) {
   }
 }
 
+/// Asks the browser not to evict the save; a refusal changes nothing.
+fn keep_storage(window: &Window) {
+  let navigator = window.navigator();
+  if js_sys::Reflect::has(&navigator, &"storage".into()).unwrap_or(false)
+    && let Ok(request) = navigator.storage().persist()
+  {
+    spawn_local(async move {
+      let _ = request.await;
+    });
+  }
+}
+
 #[wasm_bindgen(start)]
 fn main() -> Result {
   let window = web_sys::window().ok_or_else(|| missing("window"))?;
@@ -520,20 +706,27 @@ fn main() -> Result {
     .flatten()
     .and_then(|store| store.get_item(STORE).ok().flatten());
 
-  let app = App::new(saved.as_deref(), js_sys::Math::random().to_bits());
+  if let Some(saved) = saved.as_deref().filter(|saved| decode(saved).is_none())
+    && let Ok(Some(store)) = window.local_storage()
+  {
+    let _ = store.set_item(UNREADABLE, saved);
+  }
+  keep_storage(&window);
+
+  let seed = short_seed(js_sys::Math::random().to_bits());
+  let app = App::new(saved.as_deref(), seed);
   let mut buttons = Vec::new();
   for control in ACTIONS {
-    let label = match control {
-      Action::Meter => "2048. Performance figures",
-      Action::KeepGoing => "Keep going",
-      Action::NewGame => "New game",
-      Action::Undo => "Undo",
-    };
-    let button = button(&document, label, "control")?;
+    let button = button(&document, spoken(control), "control")?;
     stage.append_child(&button)?;
     buttons.push((control, button));
   }
-  let buttons = buttons.try_into().map_err(|_| missing("button"))?;
+  let size: HtmlInputElement = element(&document, "size")?;
+  size.set_min("0");
+  size.set_max(&SLIDER_STEPS.to_string());
+  size
+    .style()
+    .set_property("--handle", &format!("{HANDLE}px"))?;
 
   let ui: Shared = Rc::new(RefCell::new(Ui {
     status: element(&document, "status")?,
@@ -543,7 +736,12 @@ fn main() -> Result {
     canvas,
     context,
     buttons,
+    size,
+    seed: element(&document, "seed")?,
     app,
+    solved: 0.0,
+    saved: 0.0,
+    save_every: AUTO_SAVE_MS,
     frame: None,
     frame_pending: false,
     touched: false,

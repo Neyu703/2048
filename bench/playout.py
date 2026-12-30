@@ -10,6 +10,7 @@ SIDE = 4
 CELLS = SIDE * SIDE
 WIN_VALUE = 2048
 MAX_VALUE = 1 << 30
+MAX_SEED = 999_999_999
 MASK = (1 << 64) - 1
 
 type Tile = tuple[int, int]
@@ -91,7 +92,7 @@ def playout(seed: int, moves: int) -> int:
       played += 1
     else:
       checksum = mix(checksum ^ game.score)
-      game = Game(choice)
+      game = Game(choice % MAX_SEED)
   return mix(checksum ^ game.score ^ game.rng)
 
 

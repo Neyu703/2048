@@ -1,10 +1,10 @@
 mod common;
 
-use common::{STUCK, app, session};
+use common::{CELLS, STUCK, app, session};
 use rust_2048::app::{App, Command, key_command};
-use rust_2048::game::{CELLS, Dir};
+use rust_2048::game::Dir;
 use rust_2048::save;
-use rust_2048::scene::{Action, Painted, Shape};
+use rust_2048::scene::{Action, Painted, Shape, share_of, side_at, spoken};
 use rust_2048::theme;
 
 const PAIR: [u32; CELLS] = [2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -12,6 +12,10 @@ const NEARLY: [u32; CELLS] = [1024, 1024, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 const LEFT: Command = Command::Move(Dir::Left);
 const UNDO: Command = Command::Press(Action::Undo);
 const METER: Command = Command::Press(Action::Meter);
+const AUTO: Command = Command::Press(Action::Auto);
+const SETUP: Command = Command::Press(Action::Setup);
+const START: Command = Command::Press(Action::Start);
+const CANCEL: Command = Command::Press(Action::Cancel);
 const NEW: Command = Command::Press(Action::NewGame);
 
 fn says(scene: &[Painted], wanted: &str) -> bool {
@@ -56,6 +60,9 @@ fn keys_have_commands() {
   assert_eq!(key_command("r"), Some(NEW));
   assert_eq!(key_command("U"), Some(UNDO));
   assert_eq!(key_command("f"), Some(METER));
+  assert_eq!(key_command("p"), Some(AUTO));
+  assert_eq!(key_command("B"), Some(SETUP));
+  assert_eq!(key_command("Escape"), Some(CANCEL));
   assert_eq!(key_command("Enter"), None);
 }
 
@@ -157,7 +164,7 @@ fn undo_new_game_and_useless_moves() {
   );
   assert!(app.run(LEFT, 0.0));
   assert!(!says(&app.scene(0.0), "Swipe to move"));
-  assert!(app.controls()[1].enabled);
+  assert!(app.controls()[2].enabled);
   assert!(app.run(UNDO, 10.0));
   assert_eq!(app.description(), start);
   assert!(app.run(NEW, 20.0));
@@ -181,11 +188,11 @@ fn the_win_screen_waits_for_the_merge_and_lets_you_go_on() {
   assert!(app.run(LEFT, 0.0));
   assert!(!says(&app.scene(200.0), "You made 2048"));
   let scene = app.scene(1000.0);
-  assert!(says(&scene, "You made 2048") && says(&scene, "Score 2048"));
+  assert!(says(&scene, "You made 2048") && says(&scene, "Score 2048 in 1 moves"));
   assert_eq!(app.announcement(), "You made 2048. Score 2048");
-  assert_eq!(app.controls()[0].label, "Keep going");
+  assert_eq!(app.controls()[1].label, "Keep going");
   assert!(app.run(Command::Press(Action::KeepGoing), 1000.0));
-  assert_eq!(app.controls()[0].label, "New game");
+  assert_eq!(app.controls()[1].label, "New");
   assert!(!says(&app.scene(2000.0), "You made 2048"));
 }
 
@@ -193,9 +200,16 @@ fn the_win_screen_waits_for_the_merge_and_lets_you_go_on() {
 fn a_full_board_ends_the_game() {
   let app = app(&session(STUCK));
   assert!(says(&app.scene(0.0), "No moves left"));
-  let [new, undo, _] = app.controls();
-  assert_eq!((new.label, new.enabled), ("New game", true));
-  assert_eq!((undo.label, undo.enabled), ("Undo", false));
+  let labels: Vec<_> = app
+    .controls()
+    .into_iter()
+    .map(|control| (control.label, control.enabled))
+    .collect();
+  let expected = [("New", true), ("Undo", false), ("4 × 4", true)];
+  assert_eq!(
+    labels[1..],
+    expected.map(|(label, on)| (label.to_owned(), on))
+  );
 }
 
 #[test]
@@ -210,7 +224,7 @@ fn the_title_shows_and_hides_the_figures() {
   for (width, height) in [(428.0, 845.0), (832.0, 407.0)] {
     let mut app = app(&session(PAIR));
     app.resize(width, height);
-    let title = app.controls()[2];
+    let title = app.controls().remove(0);
     assert_eq!(title.action, Action::Meter);
     assert!(title.rect.h >= 44.0);
     assert!(app.meter().is_none() && !app.animating(0.0));
@@ -236,4 +250,172 @@ fn the_title_lights_up_under_the_pointer() {
   assert_eq!(ink(&app), theme::WORDMARK);
   app.hover(Some(Action::Meter));
   assert_eq!(ink(&app), theme::WORDMARK_ACTIVE);
+}
+
+fn press(app: &mut App, action: Action) -> bool {
+  app.run(Command::Press(action), 0.0)
+}
+
+#[test]
+fn the_dialog_starts_a_game_of_any_size_and_seed() {
+  let mut app = app(&session(PAIR));
+  app.run(LEFT, 0.0);
+  app.set_side(9);
+  app.set_seed("9");
+  assert!(app.setup().is_none(), "closed");
+  assert!(!app.run(START, 0.0));
+  assert!(!app.run(SETUP, 0.0));
+  assert!(says(&app.scene(0.0), "4 × 4") && says(&app.scene(0.0), "Seed"));
+  assert!(!app.run(LEFT, 0.0), "the board waits");
+  assert!(!press(&mut app, Action::Undo));
+  assert!(!app.run(AUTO, 0.0) && !app.auto());
+  press(&mut app, Action::Larger);
+  press(&mut app, Action::Larger);
+  press(&mut app, Action::Smaller);
+  assert_eq!(app.setup().unwrap().side, 5);
+  app.set_seed("a12 34567890123");
+  assert_eq!(app.setup().unwrap().seed, "123456789");
+  app.set_seed("42");
+  app.set_side(5000);
+  assert_eq!(app.setup().unwrap().side, 1000);
+  let larger = |app: &App| app.controls().into_iter().find(|c| c.label == "+").unwrap();
+  assert!(!larger(&app).enabled);
+  app.set_side(20);
+  assert!(app.run(START, 0.0));
+  assert!(app.setup().is_none());
+  assert!(app.save().contains(";20,42,0,0,"), "{}", app.save());
+  assert_eq!(app.layout().count, 20);
+  assert!(
+    app
+      .description()
+      .starts_with("Board, 20 by 20. Largest tile")
+  );
+
+  app.run(SETUP, 0.0);
+  press(&mut app, Action::SameSeed);
+  assert_eq!(app.setup().unwrap().seed, "42");
+  app.run(SETUP, 0.0);
+  assert!(app.setup().is_none(), "the same button closes it");
+  app.run(SETUP, 0.0);
+  app.run(CANCEL, 0.0);
+  assert!(app.setup().is_none());
+  assert!(app.run(UNDO, 0.0));
+  assert_eq!(app.layout().count, 4, "undo brings back the old board");
+}
+
+#[test]
+fn games_from_before_seeds_have_none_to_repeat() {
+  let old = "1;0;100,0,7,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0;";
+  let mut app = App::new(Some(old), 1);
+  app.resize(428.0, 845.0);
+  app.run(SETUP, 0.0);
+  let same = app
+    .controls()
+    .into_iter()
+    .find(|c| c.action == Action::SameSeed);
+  assert!(!same.unwrap().enabled);
+  press(&mut app, Action::SameSeed);
+  assert_eq!(app.setup().unwrap().seed, "");
+  let ended = "1;0;100,0,7,1,2,1,2,2,1,2,1,1,2,1,2,2,1,2,1;";
+  let app = App::new(Some(ended), 1);
+  assert!(says(&app.scene(0.0), "Score 100 in 0 moves"));
+  assert!(!says(&app.scene(0.0), "Seed 0"));
+}
+
+#[test]
+fn the_solver_plays_until_stopped_and_can_be_undone() {
+  let mut app = app(&session(PAIR));
+  let start = app.description();
+  assert!(!app.auto_step(0.0));
+  app.note_thinking(1, 1.0);
+  app.run(METER, 0.0);
+  assert!(app.run(AUTO, 0.0) && app.auto() && app.animating(1e9));
+  assert!((0..20).all(|_| app.auto_step(0.0)));
+  app.note_thinking(20, 30.0);
+  app.meter().unwrap().reset();
+  assert!(says(&app.scene(0.0), "1.50 ms") && says(&app.scene(0.0), "Stop"));
+  assert!(
+    app.run(AUTO, 0.0) && !app.auto(),
+    "the same button stops it"
+  );
+  assert!(app.run(UNDO, 0.0));
+  assert_eq!(app.description(), start);
+  app.run(AUTO, 0.0);
+  assert!(app.run(CANCEL, 0.0) && !app.auto(), "Escape stops it");
+}
+
+#[test]
+fn the_solver_ends_with_the_game() {
+  let mut app = app(&session(STUCK));
+  assert!(!app.run(AUTO, 0.0));
+  app.run(SETUP, 0.0);
+  app.set_side(3);
+  app.set_seed("1");
+  app.run(START, 0.0);
+  app.run(AUTO, 0.0);
+  while app.auto_step(0.0) {}
+  assert!(!app.auto());
+  let scene = app.scene(0.0);
+  assert!(says(&scene, "No moves left") && says(&scene, "Seed 1"));
+}
+
+#[test]
+fn tiny_tiles_are_plain_squares() {
+  let mut app = app(&session(PAIR));
+  app.run(SETUP, 0.0);
+  app.set_side(100);
+  app.run(START, 0.0);
+  let squares: usize = app
+    .scene(0.0)
+    .iter()
+    .map(|painted| match &painted.shape {
+      Shape::Squares { squares, .. } => squares.len(),
+      _ => 0,
+    })
+    .sum();
+  assert_eq!(squares, 10_000);
+  app.set_reduced_motion(true);
+  assert!(app.reduced_motion());
+}
+
+#[test]
+fn every_button_has_its_own_name_for_screen_readers() {
+  use Action::*;
+  let actions = [
+    Meter, NewGame, Undo, KeepGoing, Auto, Setup, Smaller, Larger, SameSeed, Start, Cancel,
+  ];
+  let names: std::collections::HashSet<_> = actions.map(spoken).into();
+  assert_eq!(names.len(), actions.len());
+}
+
+#[test]
+fn a_million_cells_are_one_image() {
+  let mut app = app(&session(PAIR));
+  app.run(LEFT, 0.0);
+  app.run(SETUP, 0.0);
+  app.set_side(1000);
+  app.run(START, 0.0);
+  let images: Vec<_> = app
+    .scene(0.0)
+    .into_iter()
+    .filter_map(|painted| match painted.shape {
+      Shape::Pixels { side, rgba, .. } => Some((side, rgba.len())),
+      _ => None,
+    })
+    .collect();
+  assert_eq!(images, [(1000, 4_000_000)]);
+  assert!(!app.animating(0.0));
+  let save = app.save();
+  assert!(
+    save.ends_with(';') && save.len() < 1_100_000,
+    "saved without undo"
+  );
+}
+
+#[test]
+fn the_slider_reaches_every_end_and_common_sizes() {
+  assert_eq!((side_at(0.0), side_at(1.0)), (3, 1000));
+  for side in [3, 4, 5, 8, 10, 20, 100, 500, 1000] {
+    assert_eq!(side_at(share_of(side)), side);
+  }
 }

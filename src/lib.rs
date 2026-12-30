@@ -10,6 +10,7 @@ pub mod playout;
 pub mod save;
 pub mod scene;
 pub mod session;
+pub mod solver;
 pub mod theme;
 #[cfg(target_arch = "wasm32")]
 mod web;

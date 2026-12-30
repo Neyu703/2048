@@ -1,20 +1,34 @@
-//! Everything around one game: best score and one-step undo.
+//! Everything around one game: best score per board size and one-step undo.
 
-use crate::game::{CELLS, Dir, Game, Ghost, Status, mix};
+use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use crate::game::{Dir, Game, Ghost, SIDE, Status, short_seed};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
   pub game: Game,
   pub previous: Option<Game>,
-  pub best: u64,
+  /// Best score by side length.
+  pub best: BTreeMap<usize, u64>,
 }
 
 impl Session {
-  pub fn new(seed: u64) -> Self {
+  pub fn new(seed: u32) -> Self {
     Self {
-      game: Game::new(seed, 1),
+      game: Game::new(SIDE, seed, 1),
       previous: None,
-      best: 0,
+      best: BTreeMap::new(),
+    }
+  }
+
+  /// The best score on boards of the current size.
+  pub fn best(&self) -> u64 {
+    self.best.get(&self.game.side).copied().unwrap_or(0)
+  }
+
+  pub fn note_best(&mut self) {
+    if !self.game.assisted && self.game.score > self.best() {
+      self.best.insert(self.game.side, self.game.score);
     }
   }
 
@@ -23,33 +37,41 @@ impl Session {
     if self.game.status() != Status::Playing {
       return None;
     }
-    let before = self.game;
-    let ghosts = self.game.slide(dir)?;
-    self.game.spawn();
+    let before = self.game.clone();
+    let ghosts = self.game.turn(dir)?;
     self.previous = Some(before);
-    self.best = self.best.max(self.game.score);
+    self.note_best();
     Some(ghosts)
   }
 
-  /// Takes back the last move or the last new game; false if there is nothing to take back.
+  /// Hands the game to the solver. Undo then returns to this point, not to the solver's last move.
+  pub fn assist(&mut self) {
+    self.previous = Some(self.game.clone());
+    self.game.assisted = true;
+    self.game.keep_going = true;
+  }
+
+  /// Takes back the last move, solver run or new game; false if there is nothing to take back.
   pub fn undo(&mut self) -> bool {
     let Some(previous) = self.previous.take() else {
       return false;
     };
-    // Ids stay unique, and replaying the same move may spawn elsewhere.
+    // Ids stay unique; chance goes back too, so the same move gives the same tile again.
     self.game = Game {
       next_id: self.game.next_id,
-      rng: self.game.rng,
       ..previous
     };
     true
   }
 
-  pub fn restart(&mut self) {
+  /// Starts a game from `seed`, or from a fresh one.
+  pub fn restart(&mut self, side: usize, seed: Option<u32>) {
+    let seed = seed.unwrap_or_else(|| short_seed(self.game.rng ^ u64::from(self.game.moves)));
+    let next = Game::new(side, seed, self.game.next_id);
+    let old = std::mem::replace(&mut self.game, next);
     // A second tap must not replace the game worth keeping with an untouched board.
-    if self.game.score > 0 || self.game.count_empty() != CELLS - 2 {
-      self.previous = Some(self.game);
+    if old.score > 0 || old.count_empty() + 2 * old.spawns() != old.cells.len() {
+      self.previous = Some(old);
     }
-    self.game = Game::new(mix(self.game.rng), self.game.next_id);
   }
 }

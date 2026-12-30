@@ -1,7 +1,11 @@
 //! Pure 2048 rules: deterministic from the seed held in [`Game::rng`].
 
+/// Side length of the classic board.
 pub const SIDE: usize = 4;
-pub const CELLS: usize = SIDE * SIDE;
+pub const MIN_SIDE: usize = 3;
+pub const MAX_SIDE: usize = 1000;
+/// Nine digits, easy to type on another device.
+pub const MAX_SEED: u32 = 999_999_999;
 pub const WIN_VALUE: u32 = 2048;
 /// Tiles of this value no longer merge, so a value can never overflow.
 pub const MAX_VALUE: u32 = 1 << 30;
@@ -12,6 +16,10 @@ pub enum Dir {
   Down,
   Left,
   Right,
+}
+
+impl Dir {
+  pub const ALL: [Self; 4] = [Self::Up, Self::Down, Self::Left, Self::Right];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,16 +36,23 @@ pub struct Tile {
   pub value: u32,
 }
 
-pub type Cells = [Option<Tile>; CELLS];
+/// The cells row by row.
+pub type Cells = Vec<Option<Tile>>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Game {
+  pub side: usize,
   pub cells: Cells,
+  /// The same seed, size and moves always give the same game. 0 when unknown.
+  pub seed: u32,
+  pub moves: u32,
   pub score: u64,
   pub rng: u64,
   pub next_id: u32,
   pub won: bool,
   pub keep_going: bool,
+  /// The solver has played in this game, so it does not count towards the best score.
+  pub assisted: bool,
 }
 
 /// A tile consumed by a merge: it slides into cell `to` and then disappears.
@@ -55,29 +70,43 @@ pub const fn mix(seed: u64) -> u64 {
   z ^ (z >> 31)
 }
 
+/// A short seed drawn from `chance`.
+pub const fn short_seed(chance: u64) -> u32 {
+  (mix(chance) % 999_999) as u32 + 1
+}
+
 /// Cell index of position `pos` in line `line`, counted from the edge the move pushes towards.
-const fn cell_at(dir: Dir, line: usize, pos: usize) -> usize {
+pub const fn cell_at(side: usize, dir: Dir, line: usize, pos: usize) -> usize {
   match dir {
-    Dir::Left => line * SIDE + pos,
-    Dir::Right => line * SIDE + (SIDE - 1 - pos),
-    Dir::Up => pos * SIDE + line,
-    Dir::Down => (SIDE - 1 - pos) * SIDE + line,
+    Dir::Left => line * side + pos,
+    Dir::Right => line * side + (side - 1 - pos),
+    Dir::Up => pos * side + line,
+    Dir::Down => (side - 1 - pos) * side + line,
   }
 }
 
 impl Game {
-  pub fn new(seed: u64, first_id: u32) -> Self {
+  pub fn new(side: usize, seed: u32, first_id: u32) -> Self {
     let mut game = Self {
-      cells: [None; CELLS],
+      side,
+      cells: vec![None; side * side],
+      seed,
+      moves: 0,
       score: 0,
-      rng: seed,
+      rng: seed.into(),
       next_id: first_id,
       won: false,
       keep_going: false,
+      assisted: false,
     };
     game.spawn();
     game.spawn();
     game
+  }
+
+  pub fn largest(&self) -> u32 {
+    let values = self.cells.iter().flatten().map(|tile| tile.value);
+    values.max().unwrap_or(0)
   }
 
   pub fn count_empty(&self) -> usize {
@@ -91,33 +120,49 @@ impl Game {
 
   fn tile(&mut self, value: u32) -> Tile {
     let id = self.next_id;
-    self.next_id += 1;
+    // A huge board uses up all numbers within the hour; by then the old ones are free again.
+    self.next_id = id.wrapping_add(1).max(1);
     Tile { id, value }
   }
 
-  /// Puts a 2 (90 %) or a 4 (10 %) on a random empty cell. Does nothing on a full board.
+  /// New tiles per move: one for every 16 cells, so that large boards fill up like the classic one.
+  pub const fn spawns(&self) -> usize {
+    let spawns = self.side * self.side / (SIDE * SIDE);
+    if spawns == 0 { 1 } else { spawns }
+  }
+
+  /// Puts 2s (90 %) and 4s (10 %) on random empty cells, as many as there is room for.
   pub fn spawn(&mut self) {
-    let free: Vec<usize> = (0..CELLS).filter(|&i| self.cells[i].is_none()).collect();
-    if free.is_empty() {
-      return;
+    let mut free: Vec<usize> = (0..self.cells.len())
+      .filter(|&at| self.cells[at].is_none())
+      .collect();
+    for _ in 0..self.spawns().min(free.len()) {
+      let at = free.swap_remove(self.random(free.len() as u64) as usize);
+      let value = if self.random(10) == 0 { 4 } else { 2 };
+      self.cells[at] = Some(self.tile(value));
     }
-    let at = free[self.random(free.len() as u64) as usize];
-    let value = if self.random(10) == 0 { 4 } else { 2 };
-    self.cells[at] = Some(self.tile(value));
+  }
+
+  /// A whole turn: slides, then spawns. `None` if nothing moved.
+  pub fn turn(&mut self, dir: Dir) -> Option<Vec<Ghost>> {
+    let ghosts = self.slide(dir)?;
+    self.spawn();
+    self.moves += 1;
+    Some(ghosts)
   }
 
   /// Slides and merges without spawning; `None` if nothing moved. Each tile merges at most once.
   pub fn slide(&mut self, dir: Dir) -> Option<Vec<Ghost>> {
-    let before = self.cells;
+    let side = self.side;
+    let before = std::mem::replace(&mut self.cells, vec![None; side * side]);
     let mut ghosts = Vec::new();
-    self.cells = [None; CELLS];
-    for line in 0..SIDE {
-      let mut tiles = (0..SIDE)
-        .filter_map(|pos| before[cell_at(dir, line, pos)])
+    for line in 0..side {
+      let mut tiles = (0..side)
+        .filter_map(|pos| before[cell_at(side, dir, line, pos)])
         .peekable();
       let mut place = 0;
       while let Some(tile) = tiles.next() {
-        let to = cell_at(dir, line, place);
+        let to = cell_at(side, dir, line, place);
         place += 1;
         let partner = tiles.next_if(|next| next.value == tile.value && tile.value < MAX_VALUE);
         let Some(partner) = partner else {
@@ -135,13 +180,14 @@ impl Game {
   }
 
   pub fn can_move(&self) -> bool {
+    let side = self.side;
     let value = |i: usize| self.cells[i].map(|tile| tile.value);
-    (0..CELLS).any(|i| {
+    (0..self.cells.len()).any(|i| {
       let here = value(i);
       here.is_none()
         || (here < Some(MAX_VALUE)
-          && ((i % SIDE + 1 < SIDE && value(i + 1) == here)
-            || (i + SIDE < CELLS && value(i + SIDE) == here)))
+          && ((i % side + 1 < side && value(i + 1) == here)
+            || (i + side < self.cells.len() && value(i + side) == here)))
     })
   }
 

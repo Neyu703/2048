@@ -24,6 +24,8 @@ web-sys = { version = "0.3", features = [
   "HtmlButtonElement",
   "HtmlCanvasElement",
   "HtmlElement",
+  "HtmlInputElement",
+  "ImageData",
   "KeyboardEvent",
   "Location",
   "MediaQueryList",
@@ -38,6 +40,7 @@ web-sys = { version = "0.3", features = [
   "ServiceWorkerContainer",
   "ServiceWorkerRegistration",
   "Storage",
+  "StorageManager",
   "UiEvent",
   "Window",
 ] }
@@ -47,6 +50,10 @@ opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# The solver is far too slow for tests without optimisation.
+[profile.test]
+opt-level = 2
 
 [lints]
 workspace = true

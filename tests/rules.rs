@@ -1,24 +1,24 @@
 mod common;
 
-use common::{STUCK, board, session, values};
-use rust_2048::game::{CELLS, Dir, Game, MAX_VALUE, Status};
+use common::{CELLS, STUCK, board, session, values};
+use rust_2048::game::{Dir, Game, MAX_SEED, MAX_VALUE, SIDE, Status, short_seed};
 use rust_2048::session::Session;
 
 const PAIR: [u32; CELLS] = [2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 #[test]
 fn new_game_has_two_tiles_and_follows_its_seed() {
-  let game = Game::new(7, 1);
+  let game = Game::new(SIDE, 7, 1);
   assert_eq!(game.count_empty(), CELLS - 2);
-  assert_eq!(game, Game::new(7, 1));
-  assert_ne!(values(&game), values(&Game::new(8, 1)));
+  assert_eq!(game, Game::new(SIDE, 7, 1));
+  assert_ne!(values(&game), values(&Game::new(SIDE, 8, 1)));
 }
 
 #[test]
 fn spawns_fill_the_board_with_about_ten_percent_fours() {
   let mut fours = 0;
   for seed in 0..200 {
-    let mut game = Game::new(seed, 1);
+    let mut game = Game::new(SIDE, seed, 1);
     (0..CELLS).for_each(|_| game.spawn());
     assert_eq!(game.count_empty(), 0);
     assert!(values(&game).iter().all(|value| [2, 4].contains(value)));
@@ -85,24 +85,24 @@ fn status_follows_the_board() {
 #[test]
 fn a_move_spawns_and_can_be_undone_once() {
   let mut session = session(PAIR);
-  let before = session.game;
+  let before = session.game.clone();
   assert_eq!(session.play(Dir::Left).unwrap().len(), 2);
   assert_eq!(session.game.count_empty(), CELLS - 2);
-  assert_eq!(session.best, 4);
-  let after = session.game;
+  assert_eq!(session.best(), 4);
+  let after = session.game.clone();
   assert!(session.undo());
   assert_eq!(session.game.cells, before.cells);
   assert_eq!(session.game.score, 0);
   assert_eq!(session.game.next_id, after.next_id, "ids stay unique");
-  assert_eq!(session.game.rng, after.rng, "chance moves on");
-  assert_eq!(session.best, 4);
+  assert_eq!(session.game.rng, before.rng, "chance goes back");
+  assert_eq!(session.best(), 4);
   assert!(!session.undo());
 }
 
 #[test]
 fn useless_moves_and_ended_games_change_nothing() {
   let mut idle = session([2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  let before = idle;
+  let before = idle.clone();
   assert_eq!(idle.play(Dir::Left), None);
   assert_eq!(idle, before);
   assert_eq!(session(STUCK).play(Dir::Left), None);
@@ -112,12 +112,67 @@ fn useless_moves_and_ended_games_change_nothing() {
 fn restart_keeps_the_game_worth_keeping() {
   let mut session = session(PAIR);
   session.play(Dir::Left);
-  let played = session.game;
-  session.restart();
-  assert_eq!(session.previous, Some(played));
-  let first = session.game;
-  session.restart();
+  let played = session.game.clone();
+  session.restart(SIDE, None);
+  assert_eq!(session.previous.as_ref(), Some(&played));
+  let first = session.game.clone();
+  session.restart(SIDE, None);
   assert_eq!(session.previous, Some(played));
   assert_ne!(session.game, first);
   assert_eq!(Session::new(3).previous, None);
+}
+
+#[test]
+fn a_seed_always_gives_the_same_run() {
+  let play = |side| {
+    let mut session = Session::new(1);
+    session.restart(side, Some(42));
+    for turn in 0..40 {
+      session.play(Dir::ALL[turn % 4]);
+    }
+    session.game
+  };
+  for side in [3, 4, 10] {
+    let (first, second) = (play(side), play(side));
+    assert_eq!(first, second);
+    assert_eq!((first.seed, first.side), (42, side));
+    assert!(first.moves > 10);
+  }
+  assert!((0..1000).all(|chance| (1..=MAX_SEED).contains(&short_seed(chance))));
+}
+
+#[test]
+fn undo_and_the_same_move_give_the_same_tile() {
+  let mut session = session(PAIR);
+  session.play(Dir::Left);
+  let first = values(&session.game);
+  session.undo();
+  session.play(Dir::Left);
+  assert_eq!(values(&session.game), first);
+}
+
+#[test]
+fn larger_boards_get_more_tiles() {
+  for (side, spawns) in [(3, 1), (4, 1), (5, 1), (8, 4), (100, 625)] {
+    let game = Game::new(side, 1, 1);
+    assert_eq!(game.spawns(), spawns);
+    assert_eq!(game.cells.len() - game.count_empty(), 2 * spawns);
+  }
+}
+
+#[test]
+fn best_scores_count_per_size_and_without_the_solver() {
+  let mut session = session(PAIR);
+  session.play(Dir::Left);
+  session.restart(5, None);
+  assert_eq!(session.best(), 0);
+  session.restart(SIDE, None);
+  assert_eq!(session.best(), 4);
+  let before = session.game.clone();
+  session.assist();
+  session.game.score = 1000;
+  session.note_best();
+  assert_eq!(session.best(), 4);
+  assert!(session.undo());
+  assert_eq!(session.game, before);
 }

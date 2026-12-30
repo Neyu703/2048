@@ -1,7 +1,9 @@
 //! Tile motion as a pure function of time. Input is never blocked: a new move picks every tile up
 //! from where it is on screen.
 
-use crate::game::{Cells, Ghost, SIDE, Tile};
+use std::collections::{HashMap, HashSet};
+
+use crate::game::{Cells, Game, Ghost, Tile};
 
 const SLIDE_MS: f64 = 120.0;
 const APPEAR_MS: f64 = 140.0;
@@ -51,8 +53,8 @@ fn lerp(from: f64, to: f64, t: f64) -> f64 {
   from + (to - from) * t
 }
 
-const fn place(at: usize) -> (f64, f64) {
-  ((at % SIDE) as f64, (at / SIDE) as f64)
+const fn place(at: usize, side: usize) -> (f64, f64) {
+  ((at % side) as f64, (at / side) as f64)
 }
 
 impl Sprite {
@@ -66,26 +68,37 @@ impl Sprite {
 }
 
 impl Motion {
+  /// Nothing moves and no tile is kept, for boards painted as plain squares.
+  pub fn none() -> Self {
+    Self {
+      until: f64::NEG_INFINITY,
+      veil: f64::NEG_INFINITY,
+      ..Self::default()
+    }
+  }
+
   /// Shows a board at once.
-  pub fn still(cells: &Cells) -> Self {
+  pub fn still(game: &Game) -> Self {
     let mut motion = Self::default();
-    motion.go(cells, &[], f64::NEG_INFINITY);
+    motion.go(game, &[], f64::NEG_INFINITY);
     motion.until = f64::NEG_INFINITY;
     motion.veil = f64::NEG_INFINITY;
     motion
   }
 
-  /// Animates from what is on screen at `now` to `cells`, matching tiles by id.
-  pub fn go(&mut self, cells: &Cells, ghosts: &[Ghost], now: f64) {
-    let on_screen: Vec<_> = self
+  /// Animates from what is on screen at `now` to `game`, matching tiles by id.
+  pub fn go(&mut self, game: &Game, ghosts: &[Ghost], now: f64) {
+    let cells: &Cells = &game.cells;
+    let on_screen: HashMap<_, _> = self
       .sprites
       .iter()
       .map(|sprite| (sprite.tile.id, sprite.position(now, self.started)))
       .collect();
+    let merges: HashSet<usize> = ghosts.iter().map(|ghost| ghost.to).collect();
     let moving = |tile: Tile, at: usize, ghost: bool| {
-      let to = place(at);
-      let known = on_screen.iter().find(|(id, _)| *id == tile.id);
-      let merged = ghosts.iter().any(|other| other.to == at);
+      let to = place(at, game.side);
+      let known = on_screen.get(&tile.id).copied();
+      let merged = merges.contains(&at);
       let (born, scale) = match known {
         Some(_) => (f64::NEG_INFINITY, 1.0),
         // A merged tile starts oversized and settles; a fresh one grows from small.
@@ -94,7 +107,7 @@ impl Motion {
       };
       Sprite {
         tile,
-        from: known.map_or(to, |(_, from)| *from),
+        from: known.unwrap_or(to),
         to,
         born,
         scale,

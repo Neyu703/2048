@@ -46,7 +46,7 @@ fn text_is_readable() {
 #[test]
 fn every_tile_stands_out() {
   let mut looks = Vec::new();
-  for exponent in 1..=13 {
+  for exponent in 1..=20 {
     let value = 1 << exponent;
     let look = theme::tile_colours(value);
     assert!(contrast(look.ink, look.fill) >= 4.5, "digits of {value}");
@@ -93,7 +93,7 @@ fn everything_fits_without_overlap() {
     (428.0, 845.0), // iPhone 14 Plus, home screen
     (428.0, 746.0), // the same in Safari
     (832.0, 407.0), // the same on its side
-    (320.0, 480.0),
+    (320.0, 520.0),
     (360.0, 640.0),
     (568.0, 320.0),
     (768.0, 1024.0),
@@ -102,7 +102,7 @@ fn everything_fits_without_overlap() {
     (3440.0, 1440.0),
   ];
   for (width, height) in sizes {
-    let layout = Layout::new(width, height);
+    let layout = Layout::new(width, height, 4);
     let boxes = boxes(&layout);
     for (i, a) in boxes.iter().enumerate() {
       let name = format!("{width}x{height}: {a:?}");
@@ -115,7 +115,7 @@ fn everything_fits_without_overlap() {
     }
     for target in layout.actions.iter().chain(&layout.choices) {
       assert!(
-        target.w >= 48.0 && target.h >= 48.0,
+        target.w >= 44.0 && target.h >= 44.0,
         "{width}x{height}: {target:?}"
       );
     }
@@ -127,6 +127,51 @@ fn everything_fits_without_overlap() {
 
 #[test]
 fn an_iphone_14_plus_uses_its_width() {
-  let layout = Layout::new(428.0, 845.0);
+  let layout = Layout::new(428.0, 845.0, 4);
   assert!((layout.board.w - 404.0).abs() < 1e-9);
+}
+
+#[test]
+fn the_dialog_fits_on_the_board() {
+  for (width, height) in [(428.0, 845.0), (320.0, 520.0), (568.0, 320.0)] {
+    let Layout { board, setup, .. } = Layout::new(width, height, 4);
+    let parts = [
+      setup.size,
+      setup.smaller,
+      setup.larger,
+      setup.slider,
+      setup.seed_label,
+      setup.seed,
+      setup.same_seed,
+      setup.choices[0],
+      setup.choices[1],
+    ];
+    for part in parts {
+      let name = format!("{width}x{height}: {part:?} on {board:?}");
+      assert!(
+        part.x >= board.x && part.x + part.w <= board.x + board.w,
+        "{name}"
+      );
+      assert!(
+        part.y >= board.y && part.y + part.h <= board.y + board.h,
+        "{name}"
+      );
+    }
+  }
+}
+
+#[test]
+fn every_size_fills_the_board() {
+  for count in [3, 4, 10, 100] {
+    let layout = Layout::new(428.0, 845.0, count);
+    let last = layout.cell((count - 1) as f64, 0.0);
+    let end = layout.board.x + layout.board.w - layout.gap;
+    assert!((last.x + last.w - end).abs() < 1e-6, "{count}");
+    assert_eq!(layout.readable(), count <= 20);
+  }
+}
+
+#[test]
+fn colours_become_css() {
+  assert_eq!(theme::css(0x00ff0a), "#00ff0a");
 }

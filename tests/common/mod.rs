@@ -1,37 +1,40 @@
 //! Boards written as rows of values, 0 for an empty cell.
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
+
 use rust_2048::app::App;
-use rust_2048::game::{CELLS, Game, Tile};
+use rust_2048::game::{Game, SIDE, Tile};
+
+pub const CELLS: usize = SIDE * SIDE;
 use rust_2048::save;
 use rust_2048::session::Session;
 
 pub const STUCK: [u32; CELLS] = [2, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 4, 4, 2, 4, 2];
 
 pub fn board(values: [u32; CELLS]) -> Game {
-  let mut game = Game::new(1, 1);
+  let mut game = Game::new(SIDE, 1, 1);
   game.next_id = 1;
-  game.cells = values.map(|value| {
-    (value > 0).then(|| {
-      game.next_id += 1;
-      Tile {
-        id: game.next_id - 1,
-        value,
-      }
-    })
-  });
+  for (cell, value) in game.cells.iter_mut().zip(values) {
+    *cell = (value > 0).then_some(Tile {
+      id: game.next_id,
+      value,
+    });
+    game.next_id += 1;
+  }
   game
 }
 
-pub fn values(game: &Game) -> [u32; CELLS] {
-  game.cells.map(|cell| cell.map_or(0, |tile| tile.value))
+pub fn values(game: &Game) -> Vec<u32> {
+  let value = |cell: &Option<Tile>| cell.map_or(0, |tile| tile.value);
+  game.cells.iter().map(value).collect()
 }
 
 pub fn session(values: [u32; CELLS]) -> Session {
   Session {
     game: board(values),
     previous: None,
-    best: 0,
+    best: BTreeMap::new(),
   }
 }
 

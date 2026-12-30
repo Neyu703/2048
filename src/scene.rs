@@ -1,16 +1,18 @@
 //! Turns the state into a flat list of shapes; the browser side only has to paint them.
 
+use std::collections::BTreeMap;
+
 use crate::anim::{Motion, Pose};
-use crate::game::{CELLS, SIDE, Status};
+use crate::game::{Cells, MAX_SIDE, MIN_SIDE, Status};
 use crate::glyphs::{Lettering, Point};
-use crate::layout::{Layout, Rect};
+use crate::layout::{Layout, Rect, TOUCH};
 use crate::meter::Readout;
 use crate::session::Session;
 use crate::theme::{self, Rgb};
 
 const RADIUS: f64 = 8.0;
-/// Smallest comfortable height for a finger.
-const TOUCH: f64 = 44.0;
+/// Width of the slider's handle; the page gives the real one the same size.
+pub const HANDLE: f64 = 28.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -19,6 +21,15 @@ pub enum Action {
   KeepGoing,
   /// Shows or hides the performance figures.
   Meter,
+  /// Starts or stops the solver.
+  Auto,
+  /// Opens the dialog for size and seed.
+  Setup,
+  Smaller,
+  Larger,
+  SameSeed,
+  Start,
+  Cancel,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +38,17 @@ pub enum Shape {
     rect: Rect,
     radius: f64,
     fill: Rgb,
+  },
+  /// Many sharp-cornered squares of one colour.
+  Squares {
+    squares: Vec<Rect>,
+    fill: Rgb,
+  },
+  /// An image of `side` by `side` pixels in RGBA, stretched over `rect`.
+  Pixels {
+    rect: Rect,
+    side: usize,
+    rgba: Vec<u8>,
   },
   Border {
     rect: Rect,
@@ -56,10 +78,10 @@ pub struct Painted {
 }
 
 /// A button: painted here, and mirrored by a real one in the page for keyboard and VoiceOver.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Control {
   pub action: Action,
-  pub label: &'static str,
+  pub label: String,
   pub rect: Rect,
   pub enabled: bool,
   face: Face,
@@ -96,13 +118,57 @@ pub struct Pointer {
   pub pressed: Option<Action>,
 }
 
-pub fn controls(session: &Session, layout: &Layout) -> [Control; 3] {
+/// Everything the page can show, and nothing about time.
+#[derive(Clone, Copy)]
+pub struct View<'a> {
+  pub session: &'a Session,
+  pub layout: &'a Layout,
+  pub pointer: Pointer,
+  pub readout: Option<&'a Readout>,
+  /// The solver is playing.
+  pub auto: bool,
+  /// Side length chosen in the open dialog.
+  pub setup: Option<usize>,
+}
+
+/// The name of an action for a screen reader.
+pub const fn spoken(action: Action) -> &'static str {
+  match action {
+    Action::Meter => "2048. Performance figures",
+    Action::NewGame => "New game",
+    Action::Undo => "Undo",
+    Action::KeepGoing => "Keep going",
+    Action::Auto => "Let the solver play",
+    Action::Setup => "Board size and seed",
+    Action::Smaller => "Smaller board",
+    Action::Larger => "Larger board",
+    Action::SameSeed => "Use the seed of this game",
+    Action::Start => "Start new game",
+    Action::Cancel => "Cancel",
+  }
+}
+
+fn size_label(side: usize) -> String {
+  format!("{side} × {side}")
+}
+
+/// The buttons on screen, in tab order. The title comes first and has no face of its own.
+pub fn controls(view: &View) -> Vec<Control> {
+  let View {
+    session, layout, ..
+  } = view;
   let control = |action, rect, face| {
+    let game = &session.game;
     let (label, enabled) = match action {
-      Action::NewGame => ("New game", true),
-      Action::Undo => ("Undo", session.previous.is_some()),
-      Action::KeepGoing => ("Keep going", true),
-      Action::Meter => ("2048. Performance figures", true),
+      Action::NewGame => ("New".to_owned(), true),
+      Action::Undo => ("Undo".to_owned(), session.previous.is_some()),
+      Action::Auto => (if view.auto { "Stop" } else { "Auto" }.to_owned(), true),
+      Action::Setup => (size_label(game.side), true),
+      Action::Smaller => ("−".to_owned(), view.setup > Some(MIN_SIDE)),
+      Action::Larger => ("+".to_owned(), view.setup < Some(MAX_SIDE)),
+      Action::SameSeed => ("Same seed".to_owned(), game.seed > 0),
+      Action::Start => ("Start".to_owned(), true),
+      Action::KeepGoing | Action::Cancel | Action::Meter => (spoken(action).to_owned(), true),
     };
     Control {
       action,
@@ -112,11 +178,24 @@ pub fn controls(session: &Session, layout: &Layout) -> [Control; 3] {
       face,
     }
   };
-  let ([left, right], [first, second]) = (layout.actions, layout.choices);
-  let [one, two] = match session.game.status() {
+  let mut out = vec![control(Action::Meter, layout.title.at_least(TOUCH), QUIET)];
+  if view.setup.is_some() {
+    let setup = &layout.setup;
+    out.extend([
+      control(Action::Smaller, setup.smaller, SOLID),
+      control(Action::Larger, setup.larger, SOLID),
+      control(Action::SameSeed, setup.same_seed, SOLID),
+      control(Action::Start, setup.choices[0], LOUD),
+      control(Action::Cancel, setup.choices[1], SOLID),
+    ]);
+    return out;
+  }
+  let ([new, undo, auto, size], [first, second]) = (layout.actions, layout.choices);
+  let status = session.game.status();
+  out.extend(match status {
     Status::Playing => [
-      control(Action::NewGame, left, QUIET),
-      control(Action::Undo, right, QUIET),
+      control(Action::NewGame, new, QUIET),
+      control(Action::Undo, undo, QUIET),
     ],
     Status::Won => [
       control(Action::KeepGoing, first, LOUD),
@@ -126,9 +205,16 @@ pub fn controls(session: &Session, layout: &Layout) -> [Control; 3] {
       control(Action::NewGame, first, LOUD),
       control(Action::Undo, second, SOLID),
     ],
-  };
-  let title = control(Action::Meter, layout.title.at_least(TOUCH), QUIET);
-  [one, two, title]
+  });
+  if status != Status::Over {
+    out.push(control(
+      Action::Auto,
+      auto,
+      if view.auto { LOUD } else { QUIET },
+    ));
+  }
+  out.push(control(Action::Setup, size, QUIET));
+  out
 }
 
 pub const fn headline(status: Status) -> Option<&'static str> {
@@ -173,7 +259,18 @@ fn score(label: &str, value: u64, at: Rect) -> [Shape; 3] {
 
 fn button(control: &Control, pointer: Pointer) -> Vec<Shape> {
   let active = Some(control.action);
-  let label = |ink| text(control.label, control.rect.centre(), 16.0, 600, ink);
+  // Four buttons share a row, so long labels have to shrink on narrow phones.
+  let widest = (control.rect.w - 8.0) / (0.62 * control.label.chars().count() as f64);
+  let size = widest.min(16.0);
+  let label = |ink| {
+    text(
+      control.label.as_str(),
+      control.rect.centre(),
+      size,
+      600,
+      ink,
+    )
+  };
   if !control.enabled {
     // Hollow but opaque: nothing behind may shine through.
     return vec![
@@ -239,33 +336,135 @@ fn tile(layout: &Layout, pose: &Pose) -> [Shape; 3] {
   ]
 }
 
+/// A board whose tiles are too small for numbers.
+fn squares(layout: &Layout, side: usize, cells: &Cells) -> Vec<Shape> {
+  let mut by_colour: BTreeMap<Rgb, Vec<Rect>> = BTreeMap::new();
+  for (at, cell) in cells.iter().enumerate() {
+    let fill = cell.map_or(theme::EMPTY_CELL, |tile| {
+      theme::tile_colours(tile.value).fill
+    });
+    let square = layout.cell((at % side) as f64, (at / side) as f64);
+    by_colour.entry(fill).or_default().push(square);
+  }
+  let shape = |(fill, squares)| Shape::Squares { squares, fill };
+  by_colour.into_iter().map(shape).collect()
+}
+
+/// A board whose cells are about as small as the pixels of the screen.
+fn pixels(layout: &Layout, side: usize, cells: &Cells) -> Shape {
+  let mut palette = vec![theme::EMPTY_CELL];
+  palette.extend((1..32).map(|exponent| theme::tile_colours(1 << exponent).fill));
+  let opaque = |colour: Rgb| {
+    let [_, r, g, b] = colour.to_be_bytes();
+    [r, g, b, 255]
+  };
+  let palette: Vec<[u8; 4]> = palette.into_iter().map(opaque).collect();
+  let mut rgba = Vec::with_capacity(cells.len() * 4);
+  for cell in cells {
+    let exponent = cell.map_or(0, |tile| tile.value.trailing_zeros());
+    rgba.extend(palette[exponent as usize]);
+  }
+  Shape::Pixels {
+    rect: layout.board,
+    side,
+    rgba,
+  }
+}
+
+/// How far along the slider a size is, from 0 to 1. Equal steps multiply the size, because small
+/// boards differ more from each other than large ones.
+pub fn share_of(side: usize) -> f64 {
+  (side as f64 / MIN_SIDE as f64).ln() / (MAX_SIDE as f64 / MIN_SIDE as f64).ln()
+}
+
+/// The size at `share` of the slider.
+pub fn side_at(share: f64) -> usize {
+  let side = MIN_SIDE as f64 * (MAX_SIDE as f64 / MIN_SIDE as f64).powf(share);
+  (side.round() as usize).clamp(MIN_SIDE, MAX_SIDE)
+}
+
 fn end_screen(layout: &Layout, session: &Session, title: &str) -> [Shape; 3] {
   let (x, y) = layout.board.centre();
   let size = (layout.board.w * 0.09).min(30.0);
+  let game = &session.game;
+  let ink = theme::TEXT_MUTED;
   [
-    rect(layout.board, layout.gap * 2.0, theme::STAGE),
-    text(title, (x, y - 52.0), size, 700, theme::TEXT),
+    text(title, (x, y - 72.0), size, 700, theme::TEXT),
+    text(run_label(session), (x, y - 38.0), 16.0, 500, ink),
     text(
-      format!("Score {}", session.game.score),
-      (x, y - 18.0),
+      if game.seed > 0 {
+        format!("Seed {}", game.seed)
+      } else {
+        String::new()
+      },
+      (x, y - 14.0),
       16.0,
       500,
-      theme::TEXT_MUTED,
+      ink,
     ),
   ]
 }
 
-pub fn scene(
-  session: &Session,
-  layout: &Layout,
-  motion: &Motion,
-  pointer: Pointer,
-  readout: Option<&Readout>,
-  now: f64,
-) -> Vec<Painted> {
+fn run_label(session: &Session) -> String {
+  let game = &session.game;
+  format!("Score {} in {} moves", game.score, game.moves)
+}
+
+fn dialog(layout: &Layout, side: usize) -> Vec<Shape> {
+  let setup = &layout.setup;
+  let slider = setup.slider;
+  let handle = slider.x + share_of(side) * (slider.w - HANDLE);
+  let middle = slider.centre().1;
+  let bar = |x: f64, w: f64| Rect::new(x, middle - 3.0, w, 6.0);
+  let label = setup.seed_label;
+  vec![
+    text(
+      size_label(side),
+      setup.size.centre(),
+      28.0,
+      700,
+      theme::TEXT,
+    ),
+    rect(bar(slider.x, slider.w), 3.0, theme::PANEL_PRESSED),
+    rect(
+      bar(slider.x, handle - slider.x + HANDLE / 2.0),
+      3.0,
+      theme::WORDMARK,
+    ),
+    rect(
+      Rect::new(handle, middle - HANDLE / 2.0, HANDLE, HANDLE),
+      HANDLE / 2.0,
+      theme::TEXT,
+    ),
+    text(
+      "Seed",
+      (label.x + 17.0, label.y + 10.0),
+      13.0,
+      500,
+      theme::TEXT_MUTED,
+    ),
+    rect(setup.seed, RADIUS, theme::STAGE),
+    Shape::Border {
+      rect: setup.seed,
+      radius: RADIUS,
+      width: 1.5,
+      ink: theme::DISABLED_INK,
+    },
+  ]
+}
+
+pub fn scene(view: &View, motion: &Motion, now: f64) -> Vec<Painted> {
+  let View {
+    session,
+    layout,
+    pointer,
+    readout,
+    ..
+  } = *view;
+  let game = &session.game;
   let mut out = Vec::new();
-  let mut paint = |alpha: f64, shapes: &[Shape]| {
-    out.extend(shapes.iter().cloned().map(|shape| Painted { shape, alpha }));
+  let mut paint = |alpha: f64, shapes: Vec<Shape>| {
+    out.extend(shapes.into_iter().map(|shape| Painted { shape, alpha }));
   };
   let title = layout.title;
   let height = title.h.min(title.w * 0.4) * 0.86;
@@ -274,50 +473,51 @@ pub fn scene(
   } else {
     theme::WORDMARK
   };
-  paint(
-    1.0,
-    &[number(
-      2048,
-      title.centre(),
-      title.w - height / 6.0,
-      height,
-      ink,
-    )],
-  );
-  paint(1.0, &score("Score", session.game.score, layout.scores[0]));
-  paint(1.0, &score("Best", session.best, layout.scores[1]));
+  let width = title.w - height / 6.0;
+  paint(1.0, vec![number(2048, title.centre(), width, height, ink)]);
+  paint(1.0, score("Score", game.score, layout.scores[0]).into());
+  paint(1.0, score("Best", session.best(), layout.scores[1]).into());
 
-  paint(1.0, &[rect(layout.board, layout.gap * 2.0, theme::PANEL)]);
-  for i in 0..CELLS {
-    let cell = layout.cell((i % SIDE) as f64, (i / SIDE) as f64);
-    paint(1.0, &[rect(cell, layout.gap, theme::EMPTY_CELL)]);
-  }
-  for pose in motion.poses(now) {
-    paint(pose.alpha, &tile(layout, &pose));
+  let corner = (layout.gap * 2.0).max(4.0);
+  paint(1.0, vec![rect(layout.board, corner, theme::PANEL)]);
+  if !layout.separate() {
+    paint(1.0, vec![pixels(layout, game.side, &game.cells)]);
+  } else if !layout.readable() {
+    paint(1.0, squares(layout, game.side, &game.cells));
+  } else {
+    for at in 0..game.cells.len() {
+      let cell = layout.cell((at % game.side) as f64, (at / game.side) as f64);
+      paint(1.0, vec![rect(cell, layout.gap, theme::EMPTY_CELL)]);
+    }
+    for pose in motion.poses(now) {
+      paint(pose.alpha, tile(layout, &pose).into());
+    }
   }
 
+  let status = game.status();
   let mut shown = 1.0;
-  if let Some(title) = headline(session.game.status()) {
+  if let Some(side) = view.setup {
+    paint(1.0, vec![rect(layout.board, corner, theme::PANEL)]);
+    paint(1.0, dialog(layout, side));
+  } else if let Some(title) = headline(status) {
     shown = motion.veil(now);
-    let [shade, words @ ..] = end_screen(layout, session, title);
-    paint(shown * 0.95, &[shade]);
-    paint(shown, &words);
+    paint(shown * 0.95, vec![rect(layout.board, corner, theme::STAGE)]);
+    paint(shown, end_screen(layout, session, title).into());
   }
   if let Some(readout) = readout {
-    paint(1.0, &figures(layout, readout));
+    paint(1.0, figures(layout, readout));
   } else if layout.columns == 6
-    && session.game.status() == Status::Playing
-    && session.game.score == 0
+    && view.setup.is_none()
+    && status == Status::Playing
+    && game.score == 0
     && session.previous.is_none()
   {
     let ink = theme::TEXT_MUTED;
-    paint(
-      1.0,
-      &[text("Swipe to move", layout.note.centre(), 15.0, 500, ink)],
-    );
+    let at = layout.note.centre();
+    paint(1.0, vec![text("Swipe to move", at, 15.0, 500, ink)]);
   }
-  for control in &controls(session, layout)[..2] {
-    paint(shown, &button(control, pointer));
+  for control in &controls(view)[1..] {
+    paint(shown, button(control, pointer));
   }
   out
 }

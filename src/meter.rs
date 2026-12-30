@@ -29,6 +29,8 @@ pub struct Meter {
   readout: Readout,
   /// Moves per second the rules manage on this device.
   engine: Option<f64>,
+  /// Milliseconds the solver needs for one move, while it plays or once it has.
+  solver: Option<f64>,
 }
 
 fn rate(frames: usize, ms: f64) -> String {
@@ -47,18 +49,23 @@ fn compact(value: f64) -> String {
 }
 
 impl Meter {
-  pub fn new(engine: Option<f64>) -> Self {
+  pub fn new(engine: Option<f64>, solver: Option<f64>) -> Self {
     let mut meter = Self {
       engine,
+      solver,
       ..Self::default()
     };
     meter.readout = meter.read();
     meter
   }
 
+  pub const fn set_solver(&mut self, solver: Option<f64>) {
+    self.solver = solver;
+  }
+
   /// Forgets every frame, for a page that was out of sight.
   pub fn reset(&mut self) {
-    *self = Self::new(self.engine);
+    *self = Self::new(self.engine, self.solver);
   }
 
   /// Takes one frame, shown at `vsync`, that took `draw` milliseconds to draw.
@@ -108,14 +115,20 @@ impl Meter {
     }
     let [now, average, low, worst, draw] =
       figures.map(|figure| figure.unwrap_or_else(|| "–".to_owned()));
-    let engine = self.engine.map_or_else(|| "–".to_owned(), compact);
+    let last = self.solver.map_or_else(
+      || {
+        let engine = self.engine.map_or_else(|| "–".to_owned(), compact);
+        ("Moves/s", engine)
+      },
+      |ms| ("Solver", format!("{ms:.2} ms")),
+    );
     [
       ("FPS", now),
       ("Average", average),
       ("1% low", low),
       ("Worst", worst),
       ("Draw", draw),
-      ("Moves/s", engine),
+      last,
     ]
   }
 }

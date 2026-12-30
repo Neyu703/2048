@@ -31,22 +31,33 @@ const fn colours(fill: Rgb, ink: Rgb, rim: Rgb) -> TileColours {
   TileColours { fill, ink, rim }
 }
 
-pub const fn tile_colours(value: u32) -> TileColours {
-  match value {
-    0..=2 => colours(0xefe6dc, DARK_INK, 0xefe6dc),
-    4 => colours(0xe9d0b4, DARK_INK, 0xe9d0b4),
-    8 => colours(0xf0b27a, DARK_INK, 0xf0b27a),
-    16 => colours(0xea9350, DARK_INK, 0xea9350),
-    32 => colours(0xde7430, DARK_INK, 0xde7430),
-    64 => colours(0xb7410e, LIGHT_INK, 0xb7410e),
-    128 => colours(0x98350c, LIGHT_INK, 0xc4602f),
-    256 => colours(0x7a2b10, LIGHT_INK, 0xbd5c36),
-    512 => colours(0x5e2313, LIGHT_INK, 0xb5583c),
-    1024 => colours(0x451c14, LIGHT_INK, 0xb05646),
-    2048 => colours(0x5fc2a8, DARK_INK, 0xa5e6d4),
-    4096 => colours(0x8fd9c4, DARK_INK, 0xc9f2e6),
-    _ => colours(0xc9f2e6, DARK_INK, 0x5fc2a8),
-  }
+/// By exponent, from 2 upwards. Past 2048 the metal turns to patina, sea, night and at last gold.
+const TILES: [TileColours; 20] = [
+  colours(0xefe6dc, DARK_INK, 0xefe6dc),
+  colours(0xe9d0b4, DARK_INK, 0xe9d0b4),
+  colours(0xf0b27a, DARK_INK, 0xf0b27a),
+  colours(0xea9350, DARK_INK, 0xea9350),
+  colours(0xde7430, DARK_INK, 0xde7430),
+  colours(0xb7410e, LIGHT_INK, 0xb7410e),
+  colours(0x98350c, LIGHT_INK, 0xc4602f),
+  colours(0x7a2b10, LIGHT_INK, 0xbd5c36),
+  colours(0x5e2313, LIGHT_INK, 0xb5583c),
+  colours(0x451c14, LIGHT_INK, 0xb05646),
+  colours(0x5fc2a8, DARK_INK, 0xa5e6d4),
+  colours(0x8fd9c4, DARK_INK, 0xc9f2e6),
+  colours(0x5cb8d6, DARK_INK, 0xa9def0),
+  colours(0x2a7a9c, LIGHT_INK, 0x5cb8d6),
+  colours(0x2b5a94, LIGHT_INK, 0x6b9ad6),
+  colours(0x43408c, LIGHT_INK, 0x8481d0),
+  colours(0x5f3580, LIGHT_INK, 0xa678ca),
+  colours(0x86306c, LIGHT_INK, 0xcb72b0),
+  colours(0xe8b93c, DARK_INK, 0xffe29a),
+  colours(0xffe29a, DARK_INK, 0xe8b93c),
+];
+
+pub fn tile_colours(value: u32) -> TileColours {
+  let step = value.max(2).trailing_zeros() as usize - 1;
+  TILES[step.min(TILES.len() - 1)]
 }
 
 pub fn css(colour: Rgb) -> String {

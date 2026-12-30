@@ -129,7 +129,8 @@ impl Lettering {
       ux,
       // Long numbers get narrow, tall digits rather than tiny ones.
       uy: (height / ROWS).min(ux * 1.5),
-      stroke: (ux * 1.05).max(1.6),
+      // Not too thin to see, not so thick that small digits clot.
+      stroke: (ux * 1.05).max(f64::min(1.6, ux * 1.6)),
     }
   }
 
