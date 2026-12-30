@@ -100,46 +100,63 @@ input {
 
 /* Upright phones and narrow windows; more space above than below, so the buttons sit near the thumb. */
 .game {
-  --board: clamp(260px, min(100cqw - 24px, 100cqh - 208px), 560px);
+  --board: clamp(260px, min(100cqw - 16px, 100cqh - 208px), 1200px);
+  /* Buttons and scores grow with the page. */
+  --bar: clamp(56px, (100cqh - var(--board)) * 0.18, 80px);
+  --title: 0px;
+  --spaces: 5;
+  /* The same space between all rows and, as far as it goes, around them. */
+  --space: clamp(
+    12px,
+    (100cqh - var(--title) - var(--board) - 2 * var(--bar) - #{$note}) / var(--spaces),
+    28px
+  );
 
   display: grid;
   grid-template:
     '. .' 55fr
-    'title scores' $control
+    'title scores' var(--bar)
     'board board' var(--board)
-    'actions actions' $control
+    'actions actions' var(--bar)
     'note note' $note
     '. .' 45fr
     / 1fr clamp(152px, var(--board) * 0.54, 224px);
-  gap: $space;
+  gap: var(--space) $space;
   width: var(--board);
-  height: calc(100% + 2 * $space);
-  margin: (-$space) auto;
+  height: calc(100% + 2 * var(--space));
+  margin: calc(-1 * var(--space)) auto;
 }
 
 @mixin stacked-header {
   .game {
+    --title: 68px;
+    --spaces: 6;
+
     grid-template:
       '.' 55fr
-      'title' 80px
-      'scores' $control
+      'title' var(--title)
+      'scores' var(--bar)
       'board' var(--board)
-      'actions' $control
+      'actions' var(--bar)
       'note' $note
       '.' 45fr
       / 100%;
   }
 }
 
-@container (max-width: 360px) and (min-height: 640px) {
+@container (max-width: 360px) and (min-height: 644px) {
   @include stacked-header;
 }
 
-@container (max-width: 440px) and (min-height: 716px) {
+@container (max-width: 440px) and (min-height: 724px) {
   @include stacked-header;
 }
 
-@container (max-aspect-ratio: 1 / 1) and (min-height: 860px) {
+@container (max-width: 568px) and (min-height: 852px) {
+  @include stacked-header;
+}
+
+@container (max-aspect-ratio: 2 / 3) and (min-width: 568px) {
   @include stacked-header;
 }
 
@@ -167,7 +184,7 @@ input {
   }
 
   .digits {
-    max-height: 72px;
+    max-height: 88px;
   }
 }
 
@@ -190,12 +207,12 @@ input {
 
   dt {
     color: $text-muted;
-    font-size: 13px;
+    font-size: clamp(13px, var(--bar) * 0.2, 15px);
     font-weight: 500;
   }
 
   dd {
-    height: 17px;
+    height: calc(var(--bar) * 0.3);
     margin: 0;
   }
 }
@@ -330,7 +347,6 @@ input {
   width: 100%;
   height: 100%;
   color: $light-ink;
-  font-size: 16px;
   font-weight: 600;
   white-space: nowrap;
   transition: background-color 120ms;
@@ -375,6 +391,7 @@ input {
   display: grid;
   grid-template: 100% / repeat(4, 1fr);
   gap: 8px;
+  font-size: clamp(16px, var(--bar) * 0.25, 18px);
 }
 
 /* These two stay in place while the others are gone. */
@@ -388,7 +405,7 @@ input {
 
   /* "1000 × 1000" has to fit on a narrow phone as well. */
   .button {
-    font-size: min(16px, (100cqw - 8px) / (0.62 * var(--length)));
+    font-size: min(1em, (100cqw - 8px) / (0.62 * var(--length)));
   }
 }
 
@@ -437,19 +454,21 @@ input {
 /* After everything it changes. */
 @container (min-aspect-ratio: 1001 / 1000) and (min-width: 440px) {
   .game {
-    --board: clamp(260px, min(100cqh - 24px, 100cqw - 244px), 560px);
-    --button: #{$control};
+    --sidebar: clamp(208px, 30cqh, 300px);
+    --board: clamp(260px, min(100cqh - 24px, 100cqw - var(--sidebar) - 36px), 1200px);
+    --bar: clamp(56px, 7.5cqh, 80px);
+    --button: var(--bar);
 
     grid-template:
       '. board' 1fr
-      'title board' 48px
-      'scores board' $control
+      'title board' clamp(48px, 8.5cqh, 88px)
+      'scores board' var(--bar)
       'actions board' auto
       'note board' (2 * $note)
       '. board' 1fr
-      / 208px var(--board);
+      / var(--sidebar) var(--board);
     align-content: center;
-    gap: 16px clamp(12px, 100cqw - 232px - var(--board), 36px);
+    gap: 16px clamp(12px, 100cqw - var(--sidebar) - 24px - var(--board), 36px);
     width: max-content;
     height: 100%;
     margin: 0 auto;

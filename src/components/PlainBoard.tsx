@@ -1,11 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { CROSSING_MS, painting } from '../controls.ts'
+import { painting } from '../controls.ts'
 import { MAX_EXPONENT, trips, type Game } from '../engine/game.ts'
+import type { Slide } from '../store/game.ts'
 import { useAppSelector } from '../store/store.ts'
 import { EMPTY_CELL, PANEL, tileColours } from '../theme.ts'
 
 /** Smallest cell with a gap around it, in CSS pixels; below, a cell is a pixel of an image. */
 const SEPARATE = 2
+
+/** How long the tiles slide. */
+const CROSSING_MS = 180
 
 const PALETTE = Array.from({ length: MAX_EXPONENT + 1 }, (_, exponent) =>
   exponent === 0 ? EMPTY_CELL : tileColours(exponent).fill,
@@ -80,14 +84,74 @@ const paintImage = (
   context.drawImage(small, 0, 0, width, width)
 }
 
+const paint = (
+  element: HTMLCanvasElement,
+  small: HTMLCanvasElement,
+  game: Game,
+  width: number,
+  crossing?: Crossing,
+): void => {
+  const context = element.getContext('2d')
+  if (!context) return
+  const started = performance.now()
+  const density = Math.min(3, Math.max(1, devicePixelRatio))
+  const size = Math.round(width * density)
+  if (element.width !== size) element.width = element.height = size
+  const gap = width / (game.side * 9.75 + 1)
+  const tile = gap * 8.75
+  context.setTransform(density, 0, 0, density, 0, 0)
+  context.fillStyle = PANEL
+  context.fillRect(0, 0, width, width)
+  if (tile >= SEPARATE) paintSquares(context, game, crossing, tile, gap)
+  else paintImage(context, small, game, crossing, width)
+  painting.ms = performance.now() - started
+}
+
+/** Shows `game`; a slide starts with its first frame and ends by itself. */
+type Show = (game: Game, width: number, slide: Slide | undefined, auto: boolean) => void
+
+const createPainter = (element: HTMLCanvasElement): Readonly<{ show: Show; stop: () => void }> => {
+  const small = document.createElement('canvas')
+  /** Paints the latest board; missing until there is one. */
+  let draw: ((crossing?: Crossing) => void) | undefined
+  /** The last slide that has been started, so that turning the phone does not repeat it. */
+  let last: Slide | undefined
+  let ways: Uint32Array | undefined
+  let start: number | undefined
+  let request = 0
+
+  const onFrame = (vsync: number): void => {
+    request = 0
+    start ??= vsync
+    const left = 1 - (vsync - start) / CROSSING_MS
+    if (left <= 0) ways = undefined
+    draw?.(ways && { trips: ways, share: 1 - left ** 3 })
+    if (ways) request = requestAnimationFrame(onFrame)
+  }
+  const show: Show = (game, width, slide, auto) => {
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const first = !draw
+    draw = (crossing) => paint(element, small, game, width, crossing)
+    if (!slide || calm) ways = undefined
+    // The solver plays on during a slide; the next one shows the move that is then the latest.
+    else if (!first && slide !== last && !(auto && ways)) {
+      ways = trips(slide.from, slide.direction)
+      start = undefined
+    }
+    last = slide
+    if (!ways) draw()
+    else if (!request) request = requestAnimationFrame(onFrame)
+  }
+  return { show, stop: () => cancelAnimationFrame(request) }
+}
+
 /** Boards whose tiles are too small for numbers. Elements would be far too many here. */
 export const PlainBoard = () => {
   const game = useAppSelector((state) => state.game.session.game)
   const slide = useAppSelector((state) => state.game.slide)
-  /** The last slide that has been shown, so that turning the phone does not repeat it. */
-  const shown = useRef(slide)
+  const auto = useAppSelector((state) => state.game.auto)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const small = useRef<HTMLCanvasElement>(undefined)
+  const painter = useRef<ReturnType<typeof createPainter>>(undefined)
   const [width, setWidth] = useState(0)
 
   useLayoutEffect(() => {
@@ -95,55 +159,14 @@ export const PlainBoard = () => {
     const observer = new ResizeObserver(() => setWidth(element.clientWidth))
     observer.observe(element)
     setWidth(element.clientWidth)
-    return () => observer.disconnect()
+    painter.current = createPainter(element)
+    return () => {
+      observer.disconnect()
+      painter.current?.stop()
+    }
   }, [])
 
-  useLayoutEffect(() => {
-    const element = canvas.current!
-    const density = Math.min(3, Math.max(1, devicePixelRatio))
-    const size = Math.round(width * density)
-    if (element.width !== size) element.width = element.height = size
-    const context = element.getContext('2d')
-    if (!context) return undefined
-    const gap = width / (game.side * 9.75 + 1)
-    const tile = gap * 8.75
-
-    const paint = (crossing?: Crossing): void => {
-      const started = performance.now()
-      context.setTransform(density, 0, 0, density, 0, 0)
-      context.fillStyle = PANEL
-      context.fillRect(0, 0, width, width)
-      if (tile >= SEPARATE) paintSquares(context, game, crossing, tile, gap)
-      else {
-        small.current ??= document.createElement('canvas')
-        paintImage(context, small.current, game, crossing, width)
-      }
-      painting.ms = performance.now() - started
-    }
-
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (!slide || slide === shown.current || calm) {
-      shown.current = slide
-      paint()
-      return undefined
-    }
-    const ways = trips(slide.from, slide.direction)
-    let start: number | undefined
-    let request = 0
-    const onFrame = (vsync: number): void => {
-      start ??= vsync
-      const left = 1 - (vsync - start) / CROSSING_MS
-      if (left > 0) {
-        paint({ trips: ways, share: 1 - left ** 3 })
-        request = requestAnimationFrame(onFrame)
-      } else {
-        shown.current = slide
-        paint()
-      }
-    }
-    request = requestAnimationFrame(onFrame)
-    return () => cancelAnimationFrame(request)
-  }, [game, slide, width])
+  useLayoutEffect(() => painter.current?.show(game, width, slide, auto), [game, slide, width, auto])
 
   return <canvas ref={canvas} className="plain-board" />
 }

@@ -306,13 +306,16 @@ describe('plain boards', () => {
     expect(context.fillRect).toHaveBeenCalled()
   })
 
-  test('the solver waits for the slide', () => {
+  test('the solver plays on while the tiles slide', () => {
     const played = start('604')
     press('p')
-    tick(10)
-    expect(played().game.moves).toBe(1)
-    tick()
-    expect(played().game.moves).toBe(2)
+    tick(2)
+    const first = middle()
+    tick(4)
+    expect(played().game.moves).toBe(6)
+    expect(middle()).not.toBe(first)
+    tick(20)
+    expect(played().game.moves).toBe(26)
   })
 
   test('nothing is painted without a canvas', () => {

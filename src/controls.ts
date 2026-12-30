@@ -17,7 +17,6 @@ import {
   undone,
   type SolverStep,
 } from './store/game.ts'
-import { READABLE_SIDE } from './size.ts'
 import { useAppDispatch, useAppSelector, useAppStore, type AppStore } from './store/store.ts'
 
 /** Travel before a gesture counts as a swipe. */
@@ -30,8 +29,6 @@ const CALM_MS = 250
 
 /** The drawing time of plain boards, which paint outside of React; taken by the next frame. */
 export const painting: { ms: number | undefined } = { ms: undefined }
-/** How long tiles slide that are too small for a number. */
-export const CROSSING_MS = 180
 
 const ARROWS: Readonly<Record<string, Direction>> = {
   arrowup: 'up',
@@ -155,8 +152,8 @@ export const useFrames = (): void => {
     let request = 0
     let thought = 0
     let moves = 0
-    /** When the last move of the solver came on screen. */
-    let since: number | undefined = -Infinity
+    /** When the solver last moved. */
+    let since = -Infinity
     const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
     const solve = (): SolverStep => {
@@ -172,16 +169,13 @@ export const useFrames = (): void => {
     const onFrame = (vsync: number): void => {
       let draw = painting.ms
       painting.ms = undefined
-      const { auto, speed, session } = store.getState().game
+      const { auto, speed } = store.getState().game
       if (!auto) {
         thought = moves = 0
         since = -Infinity
       }
-      since ??= vsync
-      // Large boards show their slide to the end, or nobody could see the tiles move.
-      const wait = session.game.side > READABLE_SIDE ? CROSSING_MS : 0
-      if (auto && vsync - since >= (calm.matches ? CALM_MS : wait)) {
-        since = undefined
+      if (auto && !(calm.matches && vsync - since < CALM_MS)) {
+        since = vsync
         const step = solve()
         const start = performance.now()
         // At once instead of whenever React likes, so that the time can be measured.
