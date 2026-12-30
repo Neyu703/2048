@@ -112,6 +112,7 @@ jobs:
       - name: Put the three versions beside each other
         run: |
           for version in rust blood react; do mv "built/site-$version" "site/$version"; done
+          sed -i "s/__BUILD__/$GITHUB_SHA/" site/sw.js
           chmod -R a+rX site
       - uses: actions/upload-pages-artifact@v5
         with:

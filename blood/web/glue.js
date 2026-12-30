@@ -1,7 +1,8 @@
 // The only hand-written JavaScript: what Blood's browser host does not offer yet.
 import { keepFresh } from './update.js'
 
-const STORE = 'blood-2048'
+// Beside the other versions the game has a save of its own.
+const STORE = location.search.startsWith('?compare') ? 'blood-2048-compare' : 'blood-2048'
 // A save this build cannot read is put aside here before anything overwrites it.
 const UNREADABLE = 'blood-2048-unreadable'
 // While the solver plays, saving every move would only cost time.

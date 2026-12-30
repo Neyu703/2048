@@ -6,27 +6,46 @@
 <meta name="description" content="The same 2048 three times, to compare how fast Rust, Blood and React play it.">
 <meta property="og:title" content="2048 in Rust, Blood and React">
 <meta property="og:description" content="The same 2048 three times, to compare how fast Rust, Blood and React play it.">
-<meta property="og:image" content="https://neyu703.github.io/2048/rust/icon-512.png">
+<meta property="og:image" content="https://neyu703.github.io/2048/icon-512.png">
 <meta name="theme-color" content="#14110f">
-<link rel="icon" href="rust/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="2048">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="apple-touch-startup-image" href="splash-1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="manifest" href="manifest.webmanifest">
 <style>
-  html, body { height: 100%; margin: 0; background: #14110f; color: #f5ece8; font: 1rem/1.4 system-ui, sans-serif }
+  html, body { margin: 0; overscroll-behavior: none; background: #14110f; color: #f5ece8; font: 1rem/1.4 system-ui, sans-serif }
   h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
   /* Three equal parts of the window: beside each other, or stacked on an upright page. */
-  nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; min-height: 100% }
-  a { display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; background: var(--ground); color: inherit; text-align: center; text-decoration: none; transition: background-color 120ms }
+  nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; min-height: 100vh; min-height: 100dvh }
+  nav a { display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; background: var(--ground); color: inherit; text-align: center; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; transition: background-color 120ms }
+  a { text-decoration: none }
   a:focus-visible { outline: 2px solid; outline-offset: -6px }
-  a:active { background: var(--pressed) }
-  @media (hover: hover) and (pointer: fine) { a:hover { background: var(--hover) } a:active { background: var(--pressed) } }
+  nav a:active { background: var(--pressed) }
+  @media (hover: hover) and (pointer: fine) { nav a:hover { background: var(--hover) } nav a:active { background: var(--pressed) } }
   /* Only the digits of the icon show, whatever the colour behind them. */
   img { width: clamp(6rem, 24vmin, 16rem); height: auto; mix-blend-mode: lighten }
   strong { display: block; font-size: clamp(1.25rem, 1rem + 1vw, 2rem); line-height: 1.2 }
   .rust { --ground: #14110f; --hover: #1e1a17; --pressed: #29241f }
   .blood { --ground: #161011; --hover: #211819; --pressed: #2a1f21 }
   .react { --ground: #0e1317; --hover: #151c22; --pressed: #1c232a }
+  /* Only where three boards fit beside each other. */
+  .compare { display: none }
+  @media (min-width: 1024px) and (min-height: 600px) {
+    .compare { display: block; position: fixed; inset: auto 0 clamp(2rem, 8vh, 6rem); width: max-content; margin: auto; padding: .875rem 1.5rem; border-radius: 8px; background: #f5ece8; color: #14110f; font-weight: 600 }
+    .compare:hover { background: #fff }
+    .compare:active { background: #d9cdc8 }
+    .compare:focus-visible { outline-offset: 3px; outline-color: #f5ece8 }
+  }
   @media (max-aspect-ratio: 1/1) {
     nav { grid-auto-flow: row; grid-auto-columns: auto; grid-auto-rows: 1fr }
-    a { grid-auto-flow: column; grid-template-columns: auto 9rem; align-items: center; justify-items: start; gap: 1.5rem; text-align: left }
+    nav a { grid-auto-flow: column; grid-template-columns: auto 9rem; align-items: center; justify-items: start; gap: 1.5rem; text-align: left }
+    /* The ground runs behind the status bar and the home indicator, the content does not. */
+    a:first-child { padding-top: max(1.5rem, env(safe-area-inset-top)) }
+    a:last-child { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)) }
   }
   @media (prefers-reduced-motion: reduce) { a { transition: none } }
 </style>
@@ -36,4 +55,23 @@
   <a class="blood" href="blood/"><img src="blood/icon-512.png" alt="" width="512" height="512"><span><strong>Blood</strong>WebAssembly</span></a>
   <a class="react" href="react/"><img src="react/icon-512.png" alt="" width="512" height="512"><span><strong>React</strong>TypeScript</span></a>
 </nav>
+<a class="compare" href="compare/">Play all three side by side</a>
+<script>
+  // One installation brings all three versions, so they play offline without having been opened once.
+  const { serviceWorker } = navigator
+  if (serviceWorker) {
+    // The first worker of a new visitor is not an update.
+    if (serviceWorker.controller) serviceWorker.addEventListener('controllerchange', () => location.reload())
+    const keep = () => {
+      for (const folder of ['', 'rust/', 'blood/', 'react/']) {
+        serviceWorker.register(`${folder}sw.js`, { updateViaCache: 'none' })
+          .then((registration) => registration.update())
+          .catch(() => { /* offline, or without offline support */ })
+      }
+    }
+    addEventListener('load', keep)
+    // A home screen app may stay open for days, so it asks again whenever it comes back.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keep() })
+  }
+</script>
 </html>

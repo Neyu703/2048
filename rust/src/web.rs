@@ -25,6 +25,8 @@ use crate::theme::css;
 
 /// The page shares its origin with other games, so the key names this one.
 const STORE: &str = "rust-2048";
+/// Beside the other versions the game has a save of its own.
+const COMPARED: &str = "rust-2048-compare";
 const FONT: &str = "system-ui, -apple-system, sans-serif";
 /// A save this version cannot read is put aside here before anything overwrites it.
 const UNREADABLE: &str = "rust-2048-unreadable";
@@ -85,6 +87,14 @@ struct Ui {
 }
 
 type Shared = Rc<RefCell<Ui>>;
+
+/// Where the game is saved.
+fn store_key(window: &Window) -> &'static str {
+  match window.location().search() {
+    Ok(search) if search.starts_with("?compare") => COMPARED,
+    _ => STORE,
+  }
+}
 
 fn missing(what: &str) -> JsValue {
   JsValue::from_str(&format!("{what} is missing"))
@@ -423,7 +433,7 @@ impl Ui {
   /// Storage may be blocked or full; then the game goes on without saving.
   fn save(&self) {
     if let Ok(Some(store)) = self.window.local_storage() {
-      let _ = store.set_item(STORE, &self.app.save());
+      let _ = store.set_item(store_key(&self.window), &self.app.save());
     }
   }
 
@@ -705,7 +715,7 @@ fn main() -> Result {
     .local_storage()
     .ok()
     .flatten()
-    .and_then(|store| store.get_item(STORE).ok().flatten());
+    .and_then(|store| store.get_item(store_key(&window)).ok().flatten());
 
   if let Some(saved) = saved.as_deref().filter(|saved| decode(saved).is_none())
     && let Ok(Some(store)) = window.local_storage()

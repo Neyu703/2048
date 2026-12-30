@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { App } from '../src/components/App.tsx'
 import { decode, encode } from '../src/engine/save.ts'
 import { play, type Session } from '../src/engine/session.ts'
-import { KEY, load, persist, UNREADABLE } from '../src/store/persist.ts'
+import { KEY, keyFor, load, persist, UNREADABLE } from '../src/store/persist.ts'
 import { createStore } from '../src/store/store.ts'
 import { keepFresh } from '../src/update.ts'
 import { NEARLY, PAIR, session, STUCK } from './helpers.ts'
@@ -324,6 +324,10 @@ describe('plain boards', () => {
     start('604')
     expect(context.fillRect).not.toHaveBeenCalled()
   })
+})
+
+test('the comparison has a save of its own', () => {
+  expect([keyFor(''), keyFor('?compare')]).toEqual([KEY, `${KEY}-compare`])
 })
 
 describe('solver and figures', () => {

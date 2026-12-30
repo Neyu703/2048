@@ -5,8 +5,13 @@ import { decode, encode } from '../engine/save.ts'
 import { newSession, type Session } from '../engine/session.ts'
 import type { AppStore } from './store.ts'
 
-/** The page shares its origin with other games, so the key names this one. */
-export const KEY = 'react-2048'
+/**
+ * The page shares its origin with other games, so the key names this one. Beside the other versions
+ * the game has a save of its own.
+ */
+export const keyFor = (search: string): string =>
+  search.startsWith('?compare') ? 'react-2048-compare' : 'react-2048'
+export const KEY = keyFor(location.search)
 /** A save this version cannot read is put aside here before anything overwrites it. */
 export const UNREADABLE = `${KEY}-unreadable`
 /** While the solver plays, saving every move would only cost time. */

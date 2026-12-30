@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>2048 side by side</title>
+<meta name="description" content="2048 in Rust, Blood and React on one screen, with the same seed and the same moves.">
+<meta name="theme-color" content="#14110f">
+<link rel="icon" href="../icon-192.png">
+<link rel="manifest" href="../manifest.webmanifest">
+<style>
+  html, body { margin: 0; overflow: hidden; background: #14110f; color: #f5ece8; font: 1rem/1.3 system-ui, sans-serif }
+  body { display: grid; grid-template-rows: auto 1fr; height: 100vh; height: 100dvh }
+  form { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px 8px 4px }
+  label { margin-left: 8px; color: #bfb0a9; font-size: .875rem; font-weight: 500 }
+  form p { margin: 0 0 0 auto; padding-left: 16px; color: #bfb0a9; font-size: .875rem; text-align: right; text-wrap: balance }
+  a, button, select, input { box-sizing: border-box; height: 44px; margin: 0; border: 0; border-radius: 8px; background: #2a2421; color: inherit; font: 600 1rem system-ui, sans-serif }
+  select, input { border: 1.5px solid #8b7d76; background: #14110f; padding: 0 12px }
+  input { width: 8.5rem; font-variant-numeric: tabular-nums }
+  input::placeholder { color: #bfb0a9; font-weight: 500; opacity: 1 }
+  button { min-width: 88px; padding: 0 16px; cursor: pointer; transition: background-color 120ms }
+  button:active { background: #453b36 }
+  .start { margin-left: 8px; background: #a83c10 }
+  .start:active { background: #7f2c0a }
+  @media (hover: hover) and (pointer: fine) {
+    button:hover:not(:active) { background: #372f2b }
+    .start:hover:not(:active) { background: #b54314 }
+  }
+  button:disabled { background: none; box-shadow: inset 0 0 0 2px #372f2b; color: #8b7d76; cursor: default }
+  .back { display: grid; place-items: center; width: 44px; background: none; color: #bfb0a9 }
+  .back:hover, .back:active { color: inherit }
+  :focus-visible { outline: 2px solid; outline-offset: 2px }
+  main { display: grid; grid-template: auto 1fr / repeat(3, 1fr); grid-auto-flow: column; min-height: 0 }
+  h2 { margin: 0; padding: 8px 0 0; font-size: 1.125rem; text-align: center }
+  iframe { width: 100%; height: 100%; border: 0 }
+  .rust { background: #14110f } .blood { background: #161011 } .react { background: #0e1317 }
+  .narrow { display: none }
+  @media (max-width: 1023px) {
+    form > :not(.back), main { display: none }
+    .narrow { display: block; margin: auto; padding: 24px; text-align: center }
+  }
+  @media (max-width: 1279px) { form p { display: none } }
+</style>
+<form>
+  <a class="back" href="../" aria-label="All versions" title="All versions"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+  <label for="side">Size</label>
+  <select id="side"></select>
+  <label for="seed">Seed</label>
+  <input id="seed" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="Random">
+  <button class="start" disabled>Start</button>
+  <button type="button" id="auto" disabled>Auto</button>
+  <button type="button" id="stop" disabled>Stop</button>
+  <p>Keys move all three. They share one processor core here:<br>compare Draw and Solver instead of FPS.</p>
+</form>
+<main></main>
+<p class="narrow">Three boards need a window at least 1024 pixels wide.</p>
+<script type="module">
+  const $ = (id) => document.getElementById(id)
+  const main = document.querySelector('main')
+  const [form, side, seed] = [document.forms[0], $('side'), $('seed')]
+  const SIZES = [3, 4, 5, 6, 8, 10, 20, 50, 100, 200, 500, 1000]
+  side.append(...SIZES.map((size) => new Option(`${size} × ${size}`, size, size === 4, size === 4)))
+
+  /** Resolves with what `find` finds, looking once per frame; gives up after ten seconds. */
+  const found = async (find) => {
+    for (const end = performance.now() + 10_000; performance.now() < end;) {
+      const result = find()
+      if (result) return result
+      await new Promise(requestAnimationFrame)
+    }
+    throw new Error('A game does not answer')
+  }
+
+  /** `?compare` gives a game a save of its own, so that the normal one stays as it is. */
+  const open = async (name) => {
+    const folder = name.toLowerCase()
+    const isNew = !localStorage.getItem(`${folder}-2048-compare`)
+    const heading = Object.assign(document.createElement('h2'), { textContent: name, className: folder })
+    const frame = Object.assign(document.createElement('iframe'), { title: `2048 in ${name}`, className: folder, src: `../${folder}/?compare` })
+    main.append(heading, frame)
+    await new Promise((resolve) => { frame.onload = resolve })
+    const page = () => frame.contentDocument
+    await found(() => page().body && !page().getElementById('loading'))
+    // The page is up a moment before the game listens to keys.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    /** Types a key into the game. */
+    const press = (key, repeat = false) => {
+      const init = { key, repeat, bubbles: true, cancelable: true }
+      const target = page().getElementById('surface') ?? page().body
+      target.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown', init))
+    }
+    /** Fills in a field of the dialog the way a person would, which React insists on. */
+    const type = (id, value) => {
+      const { HTMLInputElement, Event } = frame.contentWindow
+      const field = page().getElementById(id)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const deal = async (size, number) => {
+      press('Escape')
+      press('b')
+      await found(() => page().getElementById('size')?.checkVisibility())
+      // The slider has a thousand steps, spread so that equal steps multiply the size.
+      type('size', String(Math.round((1000 * Math.log(size / 3)) / Math.log(1000 / 3))))
+      type('seed', number)
+      const start = await found(() => [...page().querySelectorAll('button')].find((button) => (button.ariaLabel ?? button.textContent) === 'Start new game' && button.checkVisibility()))
+      start.click()
+      await found(() => !page().getElementById('size')?.checkVisibility())
+    }
+    // The figures are what this page is for.
+    if (isNew) press('f')
+    return { press, deal }
+  }
+
+  const wide = matchMedia('(min-width: 1024px)')
+  if (!wide.matches) await new Promise((resolve) => wide.addEventListener('change', resolve, { once: true }))
+  const games = await Promise.all(['Rust', 'Blood', 'React'].map(open))
+  const buttons = form.querySelectorAll('button')
+  const enable = (enabled) => { for (const button of buttons) button.disabled = !enabled }
+  const all = (key, repeat) => { for (const { press } of games) press(key, repeat) }
+  enable(true)
+
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    if (form.querySelector('.start').disabled) return
+    enable(false)
+    // Every game would pick a random seed of its own.
+    const number = seed.value || String(1 + Math.floor(Math.random() * 999_999_999))
+    seed.placeholder = seed.value ? 'Random' : number
+    try {
+      await Promise.all(games.map(({ deal }) => deal(Number(side.value), number)))
+    } finally {
+      enable(true)
+      form.querySelector('.start').focus()
+    }
+  }
+  // Escape first: it stops a solver that already plays, so that all three end up in step.
+  $('auto').onclick = () => { all('Escape'); all('p') }
+  $('stop').onclick = () => all('Escape')
+  seed.oninput = () => { seed.value = seed.value.replace(/\D/g, '') }
+  addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.target.matches('input, select')) return
+    const own = /^(Arrow(Up|Down|Left|Right)|[wasdupf])$/i.test(event.key)
+    if (!own || form.querySelector('.start').disabled) return
+    event.preventDefault()
+    all(event.key, event.repeat)
+  })
+</script>
+</html>
