@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::anim::{Motion, Pose};
-use crate::game::{Cells, MAX_SIDE, MIN_SIDE, Status};
+use crate::game::{Game, MAX_SIDE, MIN_SIDE, Status};
 use crate::glyphs::{Lettering, Point};
 use crate::layout::{Layout, Rect, TOUCH};
 use crate::meter::Readout;
@@ -336,22 +336,47 @@ fn tile(layout: &Layout, pose: &Pose) -> [Shape; 3] {
   ]
 }
 
-/// A board whose tiles are too small for numbers.
-fn squares(layout: &Layout, side: usize, cells: &Cells) -> Vec<Shape> {
-  let mut by_colour: BTreeMap<Rgb, Vec<Rect>> = BTreeMap::new();
-  for (at, cell) in cells.iter().enumerate() {
-    let fill = cell.map_or(theme::EMPTY_CELL, |tile| {
-      theme::tile_colours(tile.value).fill
-    });
-    let square = layout.cell((at % side) as f64, (at / side) as f64);
-    by_colour.entry(fill).or_default().push(square);
+/// Calls `see` with value, column and row of every small tile, wherever it is right now.
+fn each_tile(game: &Game, motion: &Motion, now: f64, mut see: impl FnMut(u32, f64, f64)) {
+  let place = |at: usize| ((at % game.side) as f64, (at / game.side) as f64);
+  if let Some((trips, share)) = motion.crossing(now) {
+    for trip in trips {
+      let ((x, y), (to_x, to_y)) = (place(trip.from), place(trip.to));
+      see(trip.value, x + (to_x - x) * share, y + (to_y - y) * share);
+    }
+    return;
   }
+  for (at, cell) in game.cells.iter().enumerate() {
+    if let Some(tile) = cell {
+      let (x, y) = place(at);
+      see(tile.value, x, y);
+    }
+  }
+}
+
+/// A board whose tiles are too small for numbers.
+fn squares(layout: &Layout, game: &Game, motion: &Motion, now: f64) -> Vec<Shape> {
+  let side = game.side;
+  let holes = (0..side * side).map(|at| layout.cell((at % side) as f64, (at / side) as f64));
+  let mut shapes = vec![Shape::Squares {
+    squares: holes.collect(),
+    fill: theme::EMPTY_CELL,
+  }];
+  let mut by_colour: BTreeMap<Rgb, Vec<Rect>> = BTreeMap::new();
+  each_tile(game, motion, now, |value, column, row| {
+    let fill = theme::tile_colours(value).fill;
+    by_colour
+      .entry(fill)
+      .or_default()
+      .push(layout.cell(column, row));
+  });
   let shape = |(fill, squares)| Shape::Squares { squares, fill };
-  by_colour.into_iter().map(shape).collect()
+  shapes.extend(by_colour.into_iter().map(shape));
+  shapes
 }
 
 /// A board whose cells are about as small as the pixels of the screen.
-fn pixels(layout: &Layout, side: usize, cells: &Cells) -> Shape {
+fn pixels(layout: &Layout, game: &Game, motion: &Motion, now: f64) -> Shape {
   let mut palette = vec![theme::EMPTY_CELL];
   palette.extend((1..32).map(|exponent| theme::tile_colours(1 << exponent).fill));
   let opaque = |colour: Rgb| {
@@ -359,11 +384,12 @@ fn pixels(layout: &Layout, side: usize, cells: &Cells) -> Shape {
     [r, g, b, 255]
   };
   let palette: Vec<[u8; 4]> = palette.into_iter().map(opaque).collect();
-  let mut rgba = Vec::with_capacity(cells.len() * 4);
-  for cell in cells {
-    let exponent = cell.map_or(0, |tile| tile.value.trailing_zeros());
-    rgba.extend(palette[exponent as usize]);
-  }
+  let side = game.side;
+  let mut rgba = palette[0].repeat(side * side);
+  each_tile(game, motion, now, |value, column, row| {
+    let at = ((row + 0.5) as usize * side + (column + 0.5) as usize) * 4;
+    rgba[at..at + 4].copy_from_slice(&palette[value.trailing_zeros() as usize]);
+  });
   Shape::Pixels {
     rect: layout.board,
     side,
@@ -481,9 +507,9 @@ pub fn scene(view: &View, motion: &Motion, now: f64) -> Vec<Painted> {
   let corner = (layout.gap * 2.0).max(4.0);
   paint(1.0, vec![rect(layout.board, corner, theme::PANEL)]);
   if !layout.separate() {
-    paint(1.0, vec![pixels(layout, game.side, &game.cells)]);
+    paint(1.0, vec![pixels(layout, game, motion, now)]);
   } else if !layout.readable() {
-    paint(1.0, squares(layout, game.side, &game.cells));
+    paint(1.0, squares(layout, game, motion, now));
   } else {
     for at in 0..game.cells.len() {
       let cell = layout.cell((at % game.side) as f64, (at / game.side) as f64);

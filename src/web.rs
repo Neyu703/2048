@@ -348,7 +348,8 @@ impl Ui {
 
   /// Lets the solver make its move for this frame, if it is playing.
   fn solve(&mut self, vsync: f64) -> Result {
-    if !self.app.auto() || (self.app.reduced_motion() && vsync - self.solved < CALM_MS) {
+    let calm = self.app.reduced_motion() && vsync - self.solved < CALM_MS;
+    if !self.app.auto() || calm || self.app.crossing(self.now()) {
       return Ok(());
     }
     self.solved = vsync;

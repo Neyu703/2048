@@ -2,7 +2,7 @@ mod common;
 
 use common::{CELLS, STUCK, app, session};
 use rust_2048::app::{App, Command, key_command};
-use rust_2048::game::Dir;
+use rust_2048::game::{Dir, Game};
 use rust_2048::save;
 use rust_2048::scene::{Action, Painted, Shape, share_of, side_at, spoken};
 use rust_2048::theme;
@@ -373,7 +373,7 @@ fn tiny_tiles_are_plain_squares() {
       _ => 0,
     })
     .sum();
-  assert_eq!(squares, 10_000);
+  assert_eq!(squares, 10_000 + 2 * 625, "holes and tiles");
   app.set_reduced_motion(true);
   assert!(app.reduced_motion());
 }
@@ -417,5 +417,69 @@ fn the_slider_reaches_every_end_and_common_sizes() {
   assert_eq!((side_at(0.0), side_at(1.0)), (3, 1000));
   for side in [3, 4, 5, 8, 10, 20, 100, 500, 1000] {
     assert_eq!(side_at(share_of(side)), side);
+  }
+}
+
+/// The first plain squares painted above the empty cells.
+fn small_tiles(app: &App, now: f64) -> Vec<(f64, f64)> {
+  let scene = app.scene(now);
+  let squares = scene.iter().filter_map(|painted| match &painted.shape {
+    Shape::Squares { squares, .. } => Some(squares),
+    _ => None,
+  });
+  squares
+    .skip(1)
+    .flatten()
+    .map(|tile| (tile.x, tile.y))
+    .collect()
+}
+
+#[test]
+fn small_tiles_slide_for_players_and_for_the_solver() {
+  let mut app = app(&session(PAIR));
+  app.run(SETUP, 0.0);
+  app.set_side(100);
+  app.run(START, 0.0);
+  assert!(!app.crossing(1000.0));
+  let still = small_tiles(&app, 1000.0);
+  assert!(app.run(LEFT, 1000.0));
+  assert!(app.crossing(1000.0) && app.animating(1000.0));
+  assert_eq!(small_tiles(&app, 1000.0), still, "starts where it was");
+  let edge = app.layout().board.x + 0.2 * app.layout().board.w;
+  let near = |now| {
+    let tiles = small_tiles(&app, now);
+    tiles.iter().filter(|(x, _)| *x < edge).count()
+  };
+  assert!(near(1000.0) < near(1060.0) && near(1060.0) < near(1170.0));
+  assert!(!app.crossing(1180.0));
+
+  app.run(AUTO, 2000.0);
+  assert!(app.auto_step(2000.0));
+  app.note_thinking(1, 50.0);
+  assert!(app.crossing(2200.0), "thinking does not shorten the slide");
+  assert!(!app.crossing(2230.0));
+  app.set_reduced_motion(true);
+  assert!(app.auto_step(3000.0) && !app.crossing(3000.0));
+}
+
+#[test]
+fn trips_end_where_the_slide_puts_the_tiles() {
+  for dir in Dir::ALL {
+    let mut game = Game::new(30, 5, 1);
+    for _ in 0..3 {
+      game.turn(dir);
+      game.turn(Dir::Left);
+    }
+    let mut sums = vec![0; 900];
+    for trip in game.trips(dir) {
+      sums[trip.to] += trip.value;
+    }
+    game.slide(dir);
+    let values: Vec<u32> = game
+      .cells
+      .iter()
+      .map(|cell| cell.map_or(0, |tile| tile.value))
+      .collect();
+    assert_eq!(sums, values, "{dir:?}");
   }
 }

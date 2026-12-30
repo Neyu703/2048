@@ -62,6 +62,14 @@ pub struct Ghost {
   pub to: usize,
 }
 
+/// The way of one tile during a move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Trip {
+  pub value: u32,
+  pub from: usize,
+  pub to: usize,
+}
+
 /// `SplitMix64` step.
 pub const fn mix(seed: u64) -> u64 {
   let z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -177,6 +185,26 @@ impl Game {
       }
     }
     (self.cells != before).then_some(ghosts)
+  }
+
+  /// Where every tile goes when the board slides, for boards too large to follow single tiles.
+  pub fn trips(&self, dir: Dir) -> Vec<Trip> {
+    let mut trips = Vec::new();
+    for line in 0..self.side {
+      let (mut place, mut open) = (0, 0);
+      for pos in 0..self.side {
+        let from = cell_at(self.side, dir, line, pos);
+        let Some(Tile { value, .. }) = self.cells[from] else {
+          continue;
+        };
+        let merges = value == open && value < MAX_VALUE;
+        open = if merges { 0 } else { value };
+        place += usize::from(!merges);
+        let to = cell_at(self.side, dir, line, place - 1);
+        trips.push(Trip { value, from, to });
+      }
+    }
+    trips
   }
 
   pub fn can_move(&self) -> bool {

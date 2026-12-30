@@ -144,6 +144,11 @@ impl App {
         let ghosts = self.session.play(dir);
         if let Some(ghosts) = &ghosts {
           self.show(ghosts, now);
+          if self.crowded()
+            && let Some(before) = &self.session.previous
+          {
+            self.motion = Motion::crowd(before.trips(dir), now);
+          }
         }
         ghosts.is_some()
       }
@@ -223,6 +228,11 @@ impl App {
     }
   }
 
+  /// Whether tiles slide as plain squares, because there are too many to follow each.
+  fn crowded(&self) -> bool {
+    !self.reduced_motion && !self.layout.readable()
+  }
+
   /// Shows the current game without motion.
   fn rest(&mut self) {
     self.motion = if self.layout.readable() {
@@ -264,18 +274,30 @@ impl App {
       return false;
     }
     let solver = self.solver.get_or_insert_default();
-    let game = &mut self.session.game;
-    let moved = solver.best(game).and_then(|dir| game.turn(dir)).is_some();
-    if moved {
-      self.show(&[], now);
-    } else {
+    let Some(dir) = solver.best(&self.session.game) else {
       self.auto = None;
+      return false;
+    };
+    let crossing = self
+      .crowded()
+      .then(|| Motion::crowd(self.session.game.trips(dir), now));
+    self.session.game.turn(dir);
+    self.show(&[], now);
+    if let Some(crossing) = crossing {
+      self.motion = crossing;
     }
-    moved
+    true
+  }
+
+  /// Small tiles are still sliding; the solver waits for them, or nobody could see them move.
+  pub fn crossing(&self, now: f64) -> bool {
+    self.motion.crossing(now).is_some()
   }
 
   /// Adds the time `moves` moves of the solver took.
   pub fn note_thinking(&mut self, moves: u32, ms: f64) {
+    // The tiles set off once the solver has made up its mind.
+    self.motion.delay(ms);
     if let Some(auto) = &mut self.auto {
       auto.moves += moves;
       auto.ms += ms;

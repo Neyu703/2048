@@ -3,9 +3,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::game::{Cells, Game, Ghost, Tile};
+use crate::game::{Cells, Game, Ghost, Tile, Trip};
 
 const SLIDE_MS: f64 = 120.0;
+/// Tiles too small for a number cross up to a thousand cells, so they get a little longer.
+const CROWD_MS: f64 = 180.0;
 const APPEAR_MS: f64 = 140.0;
 /// A new tile starts to grow while the others are still landing.
 const SPAWN_DELAY_MS: f64 = 60.0;
@@ -38,6 +40,8 @@ pub struct Pose {
 #[derive(Clone, Debug, Default)]
 pub struct Motion {
   sprites: Vec<Sprite>,
+  /// Plain squares on their way, instead of sprites.
+  crowd: Vec<Trip>,
   started: f64,
   until: f64,
   veil: f64,
@@ -75,6 +79,31 @@ impl Motion {
       veil: f64::NEG_INFINITY,
       ..Self::default()
     }
+  }
+
+  /// Slides many small tiles at once.
+  pub fn crowd(trips: Vec<Trip>, now: f64) -> Self {
+    let veil = now + CROWD_MS;
+    Self {
+      crowd: trips,
+      started: now,
+      until: veil + VEIL_MS,
+      veil,
+      ..Self::default()
+    }
+  }
+
+  /// Small tiles on their way, and how far they have come from 0 to 1.
+  pub fn crossing(&self, now: f64) -> Option<(&[Trip], f64)> {
+    let under_way = !self.crowd.is_empty() && now < self.started + CROWD_MS;
+    under_way.then(|| (self.crowd.as_slice(), ease(now, self.started, CROWD_MS)))
+  }
+
+  /// Starts everything `ms` later.
+  pub fn delay(&mut self, ms: f64) {
+    self.started += ms;
+    self.veil += ms;
+    self.until += ms;
   }
 
   /// Shows a board at once.
