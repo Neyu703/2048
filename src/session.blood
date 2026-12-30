@@ -257,18 +257,22 @@ pub fn Session.apply(mut s: Session, msg: Msg) -> bool {
     false
 }
 
-/// One move of the solver; it stops by itself once there is none left.
+/// One move of the solver; it stops by itself once there is none left. It never waits for small
+/// tiles: they finish their slide while the game goes on, and the next slide shows the move that is
+/// then the latest.
 pub fn Session.think(mut s: Session, mut solver: Solver) {
     let .Some(dir) = solver.best(s.game) else {
         stop(mut s)
         return
     }
     let trips = std.mem.take(mut s.trips)
-    trips.clear()
-    if s.crowded && !s.calm { s.game.trips(dir, mut trips) }
+    let departed = s.departed_ns
+    if !s.crowded || s.calm { trips.clear() }
+    if s.crowded && !s.calm && trips.is_empty() { s.game.trips(dir, mut trips) }
     let _ = s.game.turn(dir, mut s.ghosts)
     show(mut s)
     s.trips = move trips
+    if s.crossing() { s.departed_ns = departed }
 }
 
 /// Small tiles are on their way.

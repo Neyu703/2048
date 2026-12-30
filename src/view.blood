@@ -121,9 +121,9 @@ fn score_box(mut v: ui.View<Msg>, key: str, label: str, value: u64, at: Rect) {
     v.col(key, spot(at)) { v =>
         let st = v.style(ui.Style { bg: .Some(paint(PANEL)), radius: 8.0 })
         v.col("face", ui.Box { style: st, w: wide(at), h: high(at), align: .Center, justify: .Center, gap: 2.0 }) { v =>
-            text(mut v, "label", label, 13.0, ui.FACE_MEDIUM, TEXT_MUTED)
+            text(mut v, "label", label, std.num.clamp<f32>(at.h * 0.2, 13.0, 15.0), ui.FACE_MEDIUM, TEXT_MUTED)
             let digits = "$value"
-            let size = std.num.min<f32>(21.0, (at.w - 12.0) / (0.68 * digits.len().to_f32()))
+            let size = std.num.min<f32>(at.h * 0.375, (at.w - 12.0) / (0.68 * digits.len().to_f32()))
             text(mut v, "value", digits, size, ui.FACE_BOLD, TEXT)
         }
     }
@@ -175,7 +175,7 @@ fn count_chars(text: str) -> u64 {
 /// A button that a screen reader calls `name`; disabled ones keep their place but send nothing.
 fn button(mut v: ui.View<Msg>, key: str, label: str, name: str, at: Rect, face: Face, enabled: bool, msg: Msg) {
     // Four buttons share a row, so long labels have to shrink on narrow phones.
-    let size = std.num.min<f32>(16.0, (at.w - 8.0) / (0.62 * count_chars(label).to_f32()))
+    let size = std.num.min<f32>(std.num.clamp<f32>(at.h * 0.25, 16.0, 18.0), (at.w - 8.0) / (0.62 * count_chars(label).to_f32()))
     v.col(key, spot(at)) { v =>
         if enabled {
             let id = v.scope_id().child("press")

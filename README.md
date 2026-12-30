@@ -10,8 +10,8 @@ solver play, `B` opens the dialog for size and seed.
 - **Boards from 3 × 3 to 1000 × 1000.** From about 20 × 20 on a phone the tiles are plain colours,
   painted by Blood straight into the pixels of an image.
 - **Seeds.** The same seed, size and moves give the same game on every device.
-- **Auto** lets an expectimax solver play one move per frame; on large boards it waits until the
-  tiles have crossed the board. Undo returns to where it took over.
+- **Auto** lets an expectimax solver play one move per frame. On large boards the tiles finish
+  their slide while the solver plays on. Undo returns to where it took over.
 - **Figures.** Tap the title or press `F` for frame rate, drawing time and the speed of rules and
   solver. While they are shown the game draws continuously, which costs battery.
 

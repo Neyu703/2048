@@ -2,18 +2,25 @@
 namespace blood2048
 
 const SPACE: f32 = 12.0
+/// Between the board and the sides of an upright page.
+const EDGE: f32 = 8.0
+/// Rows of an upright page drift apart up to here, so that they fill it.
+const MAX_SPACE: f32 = 28.0
 const PAIR_GAP: f32 = 8.0
-const BUTTON_HEIGHT: f32 = 56.0
-const HEADER_HEIGHT: f32 = 56.0
-/// Title and score rows stacked, for tall phones.
-const TALL_HEADER_HEIGHT: f32 = 148.0
+/// Buttons and scores grow with the page, between these two.
+const BAR: f32 = 56.0
+const MAX_BAR: f32 = 80.0
+/// The title on a row of its own, for tall phones.
+const TALL_TITLE: f32 = 68.0
 /// Below the buttons: the first-move hint or the performance figures.
 const NOTE_HEIGHT: f32 = 36.0
 const SIDEBAR_WIDTH: f32 = 208.0
+const MAX_SIDEBAR_WIDTH: f32 = 300.0
 const SIDEBAR_TITLE: f32 = 48.0
+const MAX_SIDEBAR_TITLE: f32 = 88.0
 const SIDEBAR_GAP: f32 = 16.0
 const MIN_BOARD: f32 = 260.0
-const MAX_BOARD: f32 = 560.0
+const MAX_BOARD: f32 = 1200.0
 /// Smallest tile with a number on it.
 const READABLE: f32 = 18.0
 /// Smallest comfortable target for a finger.
@@ -106,54 +113,62 @@ pub fn layout(width: f32, height: f32, count: u64) -> Layout {
 }
 
 fn landscape(width: f32, height: f32, count: u64) -> Layout {
-    let room = std.num.min<f32>(height - 2.0 * SPACE, width - SIDEBAR_WIDTH - 3.0 * SPACE)
+    let sidebar = std.num.clamp<f32>(height * 0.3, SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH)
+    let room = std.num.min<f32>(height - 2.0 * SPACE, width - sidebar - 3.0 * SPACE)
     let side = std.num.clamp<f32>(room, MIN_BOARD, MAX_BOARD)
-    let column_gap = std.num.clamp<f32>(width - SIDEBAR_WIDTH - side - 2.0 * SPACE, SPACE, 3.0 * SPACE)
-    let x = (width - SIDEBAR_WIDTH - column_gap - side) / 2.0
+    let column_gap = std.num.clamp<f32>(width - sidebar - side - 2.0 * SPACE, SPACE, 3.0 * SPACE)
+    let x = (width - sidebar - column_gap - side) / 2.0
+    let title = std.num.clamp<f32>(height * 0.085, SIDEBAR_TITLE, MAX_SIDEBAR_TITLE)
+    let bar = std.num.clamp<f32>(height * 0.075, BAR, MAX_BAR)
     // A phone on its side has just enough height for smaller buttons.
     let low = height < 392.0
     let gap: f32 = if low { PAIR_GAP } else { SIDEBAR_GAP }
-    let button: f32 = if low { TOUCH } else { BUTTON_HEIGHT }
+    let button: f32 = if low { TOUCH } else { bar }
     let buttons = 2.0 * button + PAIR_GAP
-    let sidebar = SIDEBAR_TITLE + HEADER_HEIGHT + buttons + 2.0 * NOTE_HEIGHT + 3.0 * gap
-    let y = (height - sidebar) / 2.0
-    let scores = y + SIDEBAR_TITLE + gap
-    let actions = scores + HEADER_HEIGHT + gap
-    let upper = Rect { x, y: actions, w: SIDEBAR_WIDTH, h: button }
+    let used = title + bar + buttons + 2.0 * NOTE_HEIGHT + 3.0 * gap
+    let y = (height - used) / 2.0
+    let scores = y + title + gap
+    let actions = scores + bar + gap
+    let upper = Rect { x, y: actions, w: sidebar, h: button }
     let lower = Rect { y: actions + button + PAIR_GAP, ..upper }
-    let l = build(Rect { x: x + SIDEBAR_WIDTH + column_gap, y: (height - side) / 2.0, w: side, h: side }, count)
+    let l = build(Rect { x: x + sidebar + column_gap, y: (height - side) / 2.0, w: side, h: side }, count)
     l.landscape = true
     l.columns = 3
-    l.title = Rect { x, y, w: SIDEBAR_WIDTH, h: SIDEBAR_TITLE }
-    l.place_scores(Rect { x, y: scores, w: SIDEBAR_WIDTH, h: HEADER_HEIGHT })
+    l.title = Rect { x, y, w: sidebar, h: title }
+    l.place_scores(Rect { x, y: scores, w: sidebar, h: bar })
     l.actions = [upper.left(PAIR_GAP), upper.right(PAIR_GAP), lower.left(PAIR_GAP), lower.right(PAIR_GAP)]
-    l.note = Rect { x, y: actions + buttons + gap, w: SIDEBAR_WIDTH, h: 2.0 * NOTE_HEIGHT }
+    l.note = Rect { x, y: actions + buttons + gap, w: sidebar, h: 2.0 * NOTE_HEIGHT }
     l
 }
 
 fn portrait(width: f32, height: f32, count: u64) -> Layout {
-    let stacked = HEADER_HEIGHT + BUTTON_HEIGHT + NOTE_HEIGHT + 5.0 * SPACE
-    let side = std.num.clamp<f32>(std.num.min<f32>(width - 2.0 * SPACE, height - stacked), MIN_BOARD, MAX_BOARD)
-    let used = stacked - 2.0 * SPACE + side
-    let tall = height - used - (TALL_HEADER_HEIGHT - HEADER_HEIGHT) >= 2.0 * SPACE
-    let header: f32 = if tall { TALL_HEADER_HEIGHT } else { HEADER_HEIGHT }
-    // More space above than below, so the buttons sit near the thumb.
-    let y = std.num.max<f32>((height - used - header + HEADER_HEIGHT) * 0.55, SPACE)
+    let least = 2.0 * BAR + NOTE_HEIGHT + 5.0 * SPACE
+    let side = std.num.clamp<f32>(std.num.min<f32>(width - 2.0 * EDGE, height - least), MIN_BOARD, MAX_BOARD)
+    let tall = height - side >= least + TALL_TITLE + 2.0 * SPACE
+    let bar = std.num.clamp<f32>((height - side) * 0.18, BAR, MAX_BAR)
+    // The same space between all rows and, as far as it goes, around them.
+    let header: f32 = if tall { TALL_TITLE } else { 0.0 }
+    let spaces: f32 = if tall { 6.0 } else { 5.0 }
+    let rows = header + side + 2.0 * bar + NOTE_HEIGHT
+    let space = std.num.clamp<f32>((height - rows) / spaces, SPACE, MAX_SPACE)
+    // Slightly more above than below, so the buttons sit near the thumb.
+    let y = std.num.max<f32>((height - rows - (spaces - 2.0) * space) * 0.55, SPACE)
     let x = (width - side) / 2.0
-    let l = build(Rect { x, y: y + header + SPACE, w: side, h: side }, count)
+    let scores_y = if tall { y + TALL_TITLE + space } else { y }
+    let l = build(Rect { x, y: scores_y + bar + space, w: side, h: side }, count)
     if tall {
-        l.title = Rect { x, y, w: side, h: 68.0 }
-        l.place_scores(Rect { x, y: y + header - HEADER_HEIGHT, w: side, h: HEADER_HEIGHT })
+        l.title = Rect { x, y, w: side, h: TALL_TITLE }
+        l.place_scores(Rect { x, y: scores_y, w: side, h: bar })
     } else {
         let scores = std.num.min<f32>(std.num.clamp<f32>(side * 0.54, 152.0, 224.0), side)
-        l.title = Rect { x, y, w: side - scores - SPACE, h: HEADER_HEIGHT }
-        l.place_scores(Rect { x: x + side - scores, y, w: scores, h: HEADER_HEIGHT })
+        l.title = Rect { x, y, w: side - scores - SPACE, h: bar }
+        l.place_scores(Rect { x: x + side - scores, y, w: scores, h: bar })
     }
-    let row = Rect { x, y: l.board.y + side + SPACE, w: side, h: BUTTON_HEIGHT }
+    let row = Rect { x, y: l.board.y + side + space, w: side, h: bar }
     let first = row.left(PAIR_GAP)
     let second = row.right(PAIR_GAP)
     l.actions = [first.left(PAIR_GAP), first.right(PAIR_GAP), second.left(PAIR_GAP), second.right(PAIR_GAP)]
-    l.note = Rect { x, y: row.y + BUTTON_HEIGHT + SPACE, w: side, h: NOTE_HEIGHT }
+    l.note = Rect { x, y: row.y + bar + space, w: side, h: NOTE_HEIGHT }
     l
 }
 
@@ -162,7 +177,7 @@ fn build(board: Rect, count: u64) -> Layout {
     // Tiles are 8.75 times as wide as the gaps between them, whatever the size.
     let gap = board.w / (count.to_f32() * 9.75 + 1.0)
     let width = std.num.min<f32>(board.w - 2.0 * SPACE, 364.0)
-    let choices = Rect { x: board.middle_x() - width / 2.0, y: board.middle_y() + SPACE, w: width, h: BUTTON_HEIGHT }
+    let choices = Rect { x: board.middle_x() - width / 2.0, y: board.middle_y() + SPACE, w: width, h: BAR }
     Layout {
         title: board
         score: board

@@ -167,7 +167,8 @@ const attach = (wasm, handle) => {
   // The host times a frame when its callback starts; the figures want the vsync time.
   const frame = window.requestAnimationFrame.bind(window)
   window.requestAnimationFrame = (callback) => frame((time) => {
-    if (state & AUTO && !(calm.matches && time - thought < CALM_MS)) {
+    // The host can ask for several callbacks per frame, but the solver moves once.
+    if (state & AUTO && time !== thought && !(calm.matches && time - thought < CALM_MS)) {
       const start = now()
       if (wasm.think(handle)) {
         wasm.note_thought(handle, us(now() - start))

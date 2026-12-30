@@ -211,9 +211,9 @@ pub fn advance(
     header
 }
 
-/// Lets the solver make its move for this frame, if it is playing and the board has come to rest.
+/// Lets the solver make its move for this frame, if it is playing.
 pub fn think(mut model: Session, mut solver: Solver) -> bool {
-    if !model.auto || model.crossing() { return false }
+    if !model.auto { return false }
     model.think(mut solver)
     true
 }
@@ -309,7 +309,7 @@ pub fn seed_game(handle: u64, chance: u64) {
     s.chance = chance
 }
 
-/// One move of the solver; false if it does not play or waits for the tiles.
+/// One move of the solver; false if it does not play.
 @export("think")
 pub fn think_once(handle: u64) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }

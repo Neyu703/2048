@@ -215,7 +215,7 @@ test "the solver ends with the game" {
     assert !s.auto
 }
 
-test "small tiles slide, and the solver waits for them" {
+test "small tiles slide, and the solver plays on meanwhile" {
     let solver = Solver.new()
     let s = dealt(100, 7)
     s.crowded = true
@@ -233,7 +233,16 @@ test "small tiles slide, and the solver waits for them" {
     s.tick(1_190_000_000)
     send(mut s, .ToggleAuto)
     assert think(mut s, mut solver)
-    assert s.crossing() && !think(mut s, mut solver)
+    assert s.crossing() && s.departed_ns.is_none()
+    s.tick(2_000_000_000)
+    let shown = s.trips.clone()
+    let moves = s.game.moves
+    assert think(mut s, mut solver) && s.game.moves == moves + 1
+    assert s.trips.len() == shown.len() && s.trips[0].to == shown[0].to
+    assert s.crossed(2_090_000_000) > 0.87
+    s.tick(2_180_000_000)
+    assert !s.crossing()
+    assert think(mut s, mut solver) && s.crossing()
     s.calm = true
     send(mut s, .Move(.Up))
     assert !s.crossing()

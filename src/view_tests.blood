@@ -50,6 +50,10 @@ test "everything stays on the page and apart from each other" {
     }
     assert layout(844.0, 390.0, 4).landscape
     assert !layout(390.0, 844.0, 4).landscape
+    let phone = layout(428.0, 845.0, 4)
+    assert phone.board.w == 412.0 && phone.title.y < 40.0 && phone.note.y + phone.note.h > 805.0
+    let desktop = layout(1920.0, 950.0, 4)
+    assert desktop.board.w == 926.0 && desktop.actions[0].h > 70.0 && desktop.title.w > 280.0
 }
 
 test "the slider reaches both ends and common sizes" {
@@ -278,12 +282,12 @@ test "the exports drive a whole game and reject unknown handles" {
     assert numbers[9] == 100.0 && numbers[10] == 42.0 && numbers[2] > 200.0 && numbers[7] == 48.0
     let _ = step_surface(h, 3_000_000, ui.engine.EV_KEY, 0, 13, 0, mut header)
     assert fit_board(h, 3.0, mut numbers) == 1200
-    assert numbers[2] == 404.0 && fit_board(h, 3.0, mut short) == 0
+    assert numbers[2] == 412.0 && fit_board(h, 3.0, mut short) == 0
     assert paint_board(h, 3_000_000, mut pixels)
     assert !paint_board(h, 3_000_000, mut pixels)
     let _ = step_surface(h, 4_000_000, ui.engine.EV_KEY, 0, 112, 0, mut header)
     assert game_state(h) == 3
-    assert think_once(h) && !think_once(h)
+    assert think_once(h) && think_once(h)
     note_thought(h, 900)
     note_draw(h, 900)
     note_engine(h, 1000)
