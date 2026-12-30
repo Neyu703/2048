@@ -72,6 +72,7 @@ fn png(
 }
 
 /// "20" above "48", as four tiles of a board would read.
+/// Coloured digits on a dark ground: iOS replaces the ground in dark mode and keeps the digits.
 pub fn icon(size: u32) -> Result<Vec<u8>, png::EncodingError> {
   let side = f64::from(size);
   let unit = side / 17.0;
@@ -86,7 +87,7 @@ pub fn icon(size: u32) -> Result<Vec<u8>, png::EncodingError> {
     strokes(20, lettering, (middle, middle - shift)),
     strokes(48, lettering, (middle, middle + shift)),
   ];
-  png(size, size, theme::ACCENT, theme::LIGHT_INK, &words)
+  png(size, size, theme::STAGE, theme::WORDMARK_ACTIVE, &words)
 }
 
 /// What iOS shows while the home screen app starts.
@@ -114,7 +115,7 @@ mod tests {
   fn icon_is_opaque_and_has_digits_inside_a_margin() {
     let (width, height, pixels) = decode(&icon(180).unwrap());
     assert_eq!((width, height, pixels.len()), (180, 180, 180 * 180 * 3));
-    let (back, ink) = (channels(theme::ACCENT), channels(theme::LIGHT_INK));
+    let (back, ink) = (channels(theme::STAGE), channels(theme::WORDMARK_ACTIVE));
     let is_back = |at: usize| pixels[at * 3..at * 3 + 3] == back;
     assert!(pixels.chunks(3).any(|pixel| pixel == ink));
     let margin = 12;
