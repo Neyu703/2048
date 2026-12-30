@@ -332,7 +332,7 @@ impl App {
     };
     if self.turbo() {
       // Nobody could see every move, so only `note_thinking` shows the board.
-      self.session.game.turn(dir);
+      self.session.game.advance(dir);
       return true;
     }
     let crowded = self.crowded();
@@ -340,7 +340,7 @@ impl App {
     if sets_off {
       self.motion = Motion::crowd(self.session.game.trips(dir), now);
     }
-    self.session.game.turn(dir);
+    self.session.game.advance(dir);
     if !crowded {
       self.show(&[], now);
     }

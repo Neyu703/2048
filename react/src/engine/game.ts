@@ -1,5 +1,5 @@
 /** Pure 2048 rules: deterministic from the seed. The board is flat arrays, so it scales to a million cells. */
-import { mix, modulo, word, type Word } from './random.ts'
+import { createDice, mix, modulo, word, type Word } from './random.ts'
 
 export const SIDE = 4
 export const MIN_SIDE = 3
@@ -73,26 +73,35 @@ export const largest = ({ cells }: Pick<Game, 'cells'>): number => {
   return highest === 0 ? 0 : 2 ** highest
 }
 
-/** Puts 2s (90 %) and 4s (10 %) on random empty cells, as many as there is room for. */
-export const spawn = (game: Game): Game => {
-  const cells = game.cells.slice()
-  const ids = game.ids.slice()
-  const free = new Uint32Array(cells.length)
+/** Free cells of the last spawn; kept, because a new array for a million cells takes a while. */
+let free = new Uint32Array(0)
+
+/** `spawn` into a game nobody else has seen yet, so its arrays need no copy. */
+const spawnInto = (game: Game): Game => {
+  const { cells, ids } = game
+  if (free.length <= cells.length) free = new Uint32Array(cells.length + 1)
   let left = 0
-  for (let at = 0; at < cells.length; at++) if (cells[at] === 0) free[left++] = at
-  let { random, nextId } = game
+  // Every cell is written and only empty ones are kept: skipping the others would be slower.
+  for (let at = 0; at < cells.length; at++) {
+    free[left] = at
+    left += cells[at] === 0 ? 1 : 0
+  }
+  let { nextId } = game
+  const dice = createDice(game.random)
   for (let count = Math.min(spawnsOf(game.side), left); count > 0; count--) {
-    random = mix(random)
-    const pick = modulo(random, left)
+    const pick = dice.roll(left)
     const at = free[pick]!
     free[pick] = free[--left]!
-    random = mix(random)
-    cells[at] = modulo(random, 10) === 0 ? 2 : 1
+    cells[at] = dice.roll(10) === 0 ? 2 : 1
     ids[at] = nextId
     nextId = (nextId + 1) >>> 0 || 1
   }
-  return { ...game, cells, ids, random, nextId }
+  return { ...game, random: dice.seed(), nextId }
 }
+
+/** Puts 2s (90 %) and 4s (10 %) on random empty cells, as many as there is room for. */
+export const spawn = (game: Game): Game =>
+  spawnInto({ ...game, cells: game.cells.slice(), ids: game.ids.slice() })
 
 export const newGame = (side: number, seed: number, firstId = 1): Game => {
   const empty: Game = {
@@ -108,15 +117,14 @@ export const newGame = (side: number, seed: number, firstId = 1): Game => {
     keepGoing: false,
     assisted: false,
   }
-  return spawn(spawn(empty))
+  return spawnInto(spawnInto(empty))
 }
 
-/** Slides and merges without spawning; `undefined` if nothing moved. Each tile merges at most once. */
-export const slide = (game: Game, direction: Direction): Moved | undefined => {
+/** Slides and adds the tiles that merges consume to `ghosts`, if anyone wants them. */
+const slideInto = (game: Game, direction: Direction, ghosts?: Ghost[]): Game | undefined => {
   const { side } = game
   const cells = new Uint8Array(game.cells.length)
   const ids = new Uint32Array(cells.length)
-  const ghosts: Ghost[] = []
   const [start, line, step] = walk(side, direction)
   let { score, won, nextId } = game
   let changed = false
@@ -131,7 +139,7 @@ export const slide = (game: Game, direction: Direction): Moved | undefined => {
       const id = game.ids[at]!
       if (exponent === open && exponent < MAX_EXPONENT) {
         const to = place - step
-        ghosts.push({ id: ids[to]!, exponent, to }, { id, exponent, to })
+        ghosts?.push({ id: ids[to]!, exponent, to }, { id, exponent, to })
         cells[to] = exponent + 1
         ids[to] = nextId
         nextId = (nextId + 1) >>> 0 || 1
@@ -148,14 +156,29 @@ export const slide = (game: Game, direction: Direction): Moved | undefined => {
       open = exponent
     }
   }
-  return changed ? { game: { ...game, cells, ids, score, won, nextId }, ghosts } : undefined
+  return changed ? { ...game, cells, ids, score, won, nextId } : undefined
 }
+
+/** Slides and merges without spawning; `undefined` if nothing moved. Each tile merges at most once. */
+export const slide = (game: Game, direction: Direction): Moved | undefined => {
+  const ghosts: Ghost[] = []
+  const slid = slideInto(game, direction, ghosts)
+  return slid && { game: slid, ghosts }
+}
+
+const play = (game: Game, direction: Direction, ghosts?: Ghost[]): Game | undefined => {
+  const slid = slideInto(game, direction, ghosts)
+  return slid && { ...spawnInto(slid), moves: game.moves + 1 }
+}
+
+/** A whole turn without a record of the merged tiles, for boards nobody watches tile by tile. */
+export const advance = (game: Game, direction: Direction): Game | undefined => play(game, direction)
 
 /** A whole turn: slides, then spawns. `undefined` if nothing moved. */
 export const turn = (game: Game, direction: Direction): Moved | undefined => {
-  const moved = slide(game, direction)
-  if (!moved) return undefined
-  return { game: { ...spawn(moved.game), moves: game.moves + 1 }, ghosts: moved.ghosts }
+  const ghosts: Ghost[] = []
+  const next = play(game, direction, ghosts)
+  return next && { game: next, ghosts }
 }
 
 /** Exponent, start and end of every tile when the board slides, three numbers each. */

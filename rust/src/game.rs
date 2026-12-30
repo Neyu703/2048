@@ -141,28 +141,46 @@ impl Game {
 
   /// Puts 2s (90 %) and 4s (10 %) on random empty cells, as many as there is room for.
   pub fn spawn(&mut self) {
-    let mut free: Vec<usize> = (0..self.cells.len())
-      .filter(|&at| self.cells[at].is_none())
-      .collect();
+    // Every cell is written and only empty ones are kept: which cells are empty is unpredictable,
+    // so skipping the others would be slower.
+    let mut free = vec![0; self.cells.len() + 1];
+    let mut count = 0;
+    for (at, cell) in (0..).zip(&self.cells) {
+      free[count] = at;
+      count += usize::from(cell.is_none());
+    }
+    free.truncate(count);
     for _ in 0..self.spawns().min(free.len()) {
-      let at = free.swap_remove(self.random(free.len() as u64) as usize);
+      let at: u32 = free.swap_remove(self.random(free.len() as u64) as usize);
       let value = if self.random(10) == 0 { 4 } else { 2 };
-      self.cells[at] = Some(self.tile(value));
+      self.cells[at as usize] = Some(self.tile(value));
     }
   }
 
   /// A whole turn: slides, then spawns. `None` if nothing moved.
   pub fn turn(&mut self, dir: Dir) -> Option<Vec<Ghost>> {
-    let ghosts = self.slide(dir)?;
-    self.spawn();
-    self.moves += 1;
-    Some(ghosts)
+    let mut ghosts = Vec::new();
+    self.play(dir, |pair| ghosts.extend(pair)).then_some(ghosts)
   }
 
-  /// Slides and merges without spawning; `None` if nothing moved. Each tile merges at most once.
-  pub fn slide(&mut self, dir: Dir) -> Option<Vec<Ghost>> {
+  /// A whole turn without a record of the merged tiles, for boards nobody watches tile by tile.
+  pub fn advance(&mut self, dir: Dir) -> bool {
+    self.play(dir, |_| ())
+  }
+
+  fn play(&mut self, dir: Dir, see: impl FnMut([Ghost; 2])) -> bool {
+    let moved = self.slide(dir, see);
+    if moved {
+      self.spawn();
+      self.moves += 1;
+    }
+    moved
+  }
+
+  /// Slides and merges without spawning; false if nothing moved. Each tile merges at most once.
+  /// `see` gets the two tiles that each merge consumes.
+  pub fn slide(&mut self, dir: Dir, mut see: impl FnMut([Ghost; 2])) -> bool {
     let side = self.side;
-    let mut ghosts = Vec::new();
     let mut changed = false;
     for line in 0..side {
       // Tiles only move towards the edge, so one pass within the board is enough.
@@ -181,7 +199,7 @@ impl Game {
             self.cells[to] = Some(merged);
             self.score += u64::from(merged.value);
             self.won |= merged.value == WIN_VALUE;
-            ghosts.extend([Ghost { tile: partner, to }, Ghost { tile, to }]);
+            see([Ghost { tile: partner, to }, Ghost { tile, to }]);
             (open, changed) = (false, true);
             continue;
           }
@@ -195,7 +213,7 @@ impl Game {
         open = true;
       }
     }
-    changed.then_some(ghosts)
+    changed
   }
 
   /// Where every tile goes when the board slides, for boards too large to follow single tiles.

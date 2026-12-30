@@ -14,7 +14,7 @@ pub fn playout(seed: u32, moves: u32) -> u64 {
   while played < moves {
     choice = mix(choice);
     let first = (choice % 4) as usize;
-    if (0..4).any(|turn| game.turn(Dir::ALL[(first + turn) % 4]).is_some()) {
+    if (0..4).any(|turn| game.advance(Dir::ALL[(first + turn) % 4])) {
       played += 1;
     } else {
       checksum = mix(checksum ^ game.score);
@@ -30,7 +30,7 @@ pub fn solve(side: usize, seed: u32, moves: u32) -> Game {
   let mut game = Game::new(side, seed, 1);
   while game.moves < moves {
     let Some(dir) = solver.best(&game) else { break };
-    game.turn(dir);
+    game.advance(dir);
   }
   game
 }

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::anim::{Motion, Pose};
-use crate::game::{Game, MAX_SIDE, MIN_SIDE, Status};
+use crate::game::{Game, MAX_SIDE, MIN_SIDE, Status, Tile, Trip};
 use crate::glyphs::{Lettering, Point};
 use crate::layout::{Layout, Rect, TOUCH};
 use crate::meter::Readout;
@@ -403,12 +403,30 @@ fn pixels(layout: &Layout, game: &Game, motion: &Motion, now: f64) -> Shape {
     [r, g, b, 255]
   };
   let palette: Vec<[u8; 4]> = palette.into_iter().map(opaque).collect();
+  let colour = |value: u32| palette[value.trailing_zeros() as usize];
   let side = game.side;
-  let mut rgba = palette[0].repeat(side * side);
-  each_tile(game, motion, now, |value, column, row| {
-    let at = ((row + 0.5) as usize * side + (column + 0.5) as usize) * 4;
-    rgba[at..at + 4].copy_from_slice(&palette[value.trailing_zeros() as usize]);
-  });
+  let rgba = if let Some((trips, share)) = motion.crossing(now) {
+    let mut rgba = palette[0].repeat(side * side);
+    for &Trip { value, from, to } in trips {
+      // Tiles move along rows or columns only, so their way is a number of equal steps.
+      let way = to as f64 - from as f64;
+      let step = if way.abs() < side as f64 {
+        1.0
+      } else {
+        side as f64
+      };
+      let at = (from as f64 + (way / step * share + 0.5).floor() * step) as usize * 4;
+      rgba[at..at + 4].copy_from_slice(&colour(value));
+    }
+    rgba
+  } else {
+    let pixel = |cell: &Option<Tile>| cell.map_or(palette[0], |tile| colour(tile.value));
+    let mut rgba = Vec::with_capacity(side * side * 4);
+    for cell in &game.cells {
+      rgba.extend_from_slice(&pixel(cell));
+    }
+    rgba
+  };
   Shape::Pixels {
     rect: layout.board,
     side,

@@ -6,6 +6,7 @@ import { decode, encode } from '../src/engine/save.ts'
 import { play, type Session } from '../src/engine/session.ts'
 import { KEY, keyFor, load, persist, UNREADABLE } from '../src/store/persist.ts'
 import { createStore } from '../src/store/store.ts'
+import { EMPTY_CELL } from '../src/theme.ts'
 import { keepFresh } from '../src/update.ts'
 import { NEARLY, PAIR, session, STUCK } from './helpers.ts'
 
@@ -53,7 +54,9 @@ beforeEach(() => {
     'ImageData',
     class {
       data: Uint8ClampedArray
+      width: number
       constructor(width: number, height: number) {
+        this.width = width
         this.data = new Uint8ClampedArray(width * height * 4)
       }
     },
@@ -273,6 +276,35 @@ describe('plain boards', () => {
     start('1000')
     expect(context.putImageData).toHaveBeenCalled()
     expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 404, 404)
+  })
+
+  test.each([
+    ['ArrowLeft', (at: number) => at % 1000],
+    ['ArrowUp', (at: number) => Math.floor(at / 1000)],
+  ] as const)('a million cells slide after %s', (key, place) => {
+    const played = start('1000')
+    const middles: number[] = []
+    context.putImageData.mockImplementation(({ data }: ImageData) => {
+      const pixels = new Uint32Array(data.buffer)
+      let sum = 0
+      let tiles = 0
+      pixels.forEach((colour, at) => {
+        if (colour === EMPTY) return
+        sum += place(at)
+        tiles++
+      })
+      middles.push(sum / tiles)
+    })
+    const EMPTY = 0xff000000 + parseInt(EMPTY_CELL.slice(1).match(/../g)!.reverse().join(''), 16)
+    press(key)
+    tick(12)
+    context.putImageData.mockReset()
+    expect(middles.length).toBeGreaterThan(5)
+    // Closer to the edge with every picture; the last one also has the new tiles.
+    const ways = middles.slice(0, -1)
+    expect(ways).toEqual([...ways].sort((a, b) => b - a))
+    expect(ways.at(-1)).toBeLessThan(ways[0]! - 50)
+    expect(played().game.moves).toBe(1)
   })
 
   /** Where the leftmost tiles of the last picture are, on average. */

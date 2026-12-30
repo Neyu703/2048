@@ -38,7 +38,7 @@ fn slides_in_every_direction() {
   ];
   for (dir, end) in expected {
     let mut game = board(start);
-    assert_eq!(game.slide(dir), Some(vec![]));
+    assert!(game.slide(dir, |_| panic!("nothing merges")));
     assert_eq!(values(&game), end, "{dir:?}");
   }
 }
@@ -46,16 +46,16 @@ fn slides_in_every_direction() {
 #[test]
 fn each_tile_merges_once_starting_at_the_edge() {
   let mut game = board([2, 2, 2, 2, 4, 4, 8, 0, 2, 2, 2, 0, 0, 0, 0, 0]);
-  let ghosts = game.slide(Dir::Left).unwrap();
+  let mut targets = Vec::new();
+  game.slide(Dir::Left, |pair| targets.extend(pair.map(|ghost| ghost.to)));
   assert_eq!(
     values(&game),
     [4, 4, 0, 0, 8, 8, 0, 0, 4, 2, 0, 0, 0, 0, 0, 0]
   );
   assert_eq!(game.score, 4 + 4 + 8 + 4);
-  let targets: Vec<_> = ghosts.iter().map(|ghost| ghost.to).collect();
   assert_eq!(targets, [0, 0, 1, 1, 4, 4, 8, 8]);
   let mut game = board([2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  game.slide(Dir::Right);
+  game.slide(Dir::Right, |_| ());
   assert_eq!(values(&game)[..4], [0, 0, 2, 4]);
 }
 
@@ -66,7 +66,7 @@ fn the_largest_tiles_never_merge() {
   cells[1] = MAX_VALUE;
   let mut game = board(cells);
   assert!(!game.can_move());
-  assert_eq!(game.slide(Dir::Left), None);
+  assert!(!game.slide(Dir::Left, |_| ()));
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn status_follows_the_board() {
   down[12] = down[8];
   assert_eq!(board(down).status(), Status::Playing);
   let mut won = board([1024, 1024, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  won.slide(Dir::Left);
+  won.slide(Dir::Left, |_| ());
   assert_eq!(won.status(), Status::Won);
   won.keep_going = true;
   assert_eq!(won.status(), Status::Playing);

@@ -1,7 +1,7 @@
 /** Keyboard, swipes and the loop that runs once per frame. */
 import { useEffect } from 'react'
 import { flushSync } from 'react-dom'
-import { turn, type Direction } from './engine/game.ts'
+import { advance, type Direction } from './engine/game.ts'
 import { createMeter, type Meter } from './engine/meter.ts'
 import { playout } from './engine/playout.ts'
 import { createSolver } from './engine/solver.ts'
@@ -175,7 +175,7 @@ export const useFrames = (): void => {
       let end: number
       do {
         direction = solver(game)
-        game = (direction && turn(game, direction)?.game) ?? game
+        game = (direction && advance(game, direction)) ?? game
         end = performance.now()
         moves++
         turboMoves++

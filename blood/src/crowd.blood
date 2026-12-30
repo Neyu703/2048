@@ -58,26 +58,31 @@ pub fn Crowd.paint(c: Crowd, s: Session, now_ns: u64, mut out: [u32]) -> bool {
     let _ = std.slice.copy_from(mut out, c.empty)
     let cell = c.cell
     if !s.crossing() {
-        for at in 0..s.game.cells.len() {
-            let exponent = s.game.cells[at].exponent()
-            if exponent == 0 { continue }
-            paint_tile(mut out, width, c.tile, at % c.side * cell, at / c.side * cell, c.palette[exponent])
+        for row in 0..c.side {
+            for column in 0..c.side {
+                let exponent = s.game.cells[row * c.side + column].exponent()
+                if exponent == 0 { continue }
+                paint_tile(mut out, width, c.tile, column * cell, row * cell, c.palette[exponent])
+            }
         }
         return true
     }
+    let side = c.side.to_u32()
     // Whole numbers are enough here: 65536 stands for the complete way.
     let gone = (s.crossed(now_ns) * 65536.0).to_i64()
     for trip in s.trips {
-        let from = trip.from.to_u64()
-        let to = trip.to.to_u64()
-        let x = along_way(from % c.side * cell, to % c.side * cell, gone)
-        let y = along_way(from / c.side * cell, to / c.side * cell, gone)
+        // In 32 bits, because four divisions of 64 bits for every tile take longer than the rest.
+        let from_row = trip.from / side
+        let to_row = trip.to / side
+        let x = along_way(trip.from - from_row * side, trip.to - to_row * side, cell, gone)
+        let y = along_way(from_row, to_row, cell, gone)
         paint_tile(mut out, width, c.tile, x, y, c.palette[trip.exponent.to_u64()])
     }
     true
 }
 
 @inline
-fn along_way(from: u64, to: u64, gone: i64) -> u64 {
-    (from.to_i64() + (to.to_i64() - from.to_i64()) * gone / 65536).to_u64()
+fn along_way(from: u32, to: u32, cell: u64, gone: i64) -> u64 {
+    let start = from.to_i64() * cell.to_i64()
+    (start + (to.to_i64() * cell.to_i64() - start) * gone / 65536).to_u64()
 }

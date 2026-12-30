@@ -1,14 +1,15 @@
 /// Finds the best move. The classic board gets an expectimax search over packed 64-bit boards;
-/// other sizes use the same judgement of a line with a shallower search over plain cells.
+/// other sizes use the same judgement of a line with a shallower search over plain cells. All
+/// judgements are whole numbers, so that every device and every language finds the same moves.
 ///
 /// The weights come from Robert Xiao's 2048 AI (MIT, github.com/nneonneo/2048-ai).
 namespace blood2048
 
-const ALIVE: f64 = 200_000.0
-const EMPTY: f64 = 270.0
-const MERGES: f64 = 700.0
-const MONOTONY: f64 = 47.0
-const SUM: f64 = 11.0
+const ALIVE: i64 = 200_000
+const EMPTY: i64 = 270
+const MERGES: i64 = 700
+const MONOTONY: i64 = 47
+const SUM: i64 = 11
 
 /// Positions one search may look at before it settles for the depth it has reached.
 const NODES: u64 = 200_000
@@ -23,77 +24,62 @@ const ROWS: u64 = 65536
 /// Cells tried for the next tile on boards that are not packed.
 const SAMPLES: u64 = 6
 /// Slots of an empty `Seen`; always a power of two.
-const SLOTS: u64 = 65536
+const SLOTS: u64 = 16384
+/// Boards up to this side are judged as a whole, larger ones by a few bands of their lines.
+const WHOLE_SIDE: u64 = 200
+const BANDS: u64 = 8
+/// Lines in each band.
+const BAND: u64 = 25
 
-/// Powers of every exponent. Only exactly rounded operations, so that the same board gets the same
-/// move on every device and in every language.
+/// What a cell adds to the judgement, and the height whose ups and downs count as disorder.
 @derive(Copy)
-struct Powers {
-    sum: [f64; 32]
-    monotony: [f64; 32]
+struct Weights {
+    worth: [i64; 32]
+    height: [i32; 32]
 }
 
-fn Powers.new() -> Powers {
-    let p = Powers { sum: [0.0; 32], monotony: [0.0; 32] }
-    for exponent in 0u64..32 {
-        let x = exponent.to_f64()
-        let cube = (exponent * exponent * exponent).to_f64()
-        p.sum[exponent] = cube * x.sqrt()
-        p.monotony[exponent] = cube * x
+fn Weights.new() -> Weights {
+    let w = Weights { worth: [EMPTY; 32], height: [0; 32] }
+    for exponent in 1u64..32 {
+        let cube = exponent * exponent * exponent
+        // Rounded, because the last bits of a root may differ between devices.
+        w.worth[exponent] = -SUM * (cube.to_f64() * exponent.to_f64().sqrt() + 0.5).to_i64()
+        w.height[exponent] = (cube * exponent).to_i32()
     }
-    p
+    w
 }
 
 /// Looks at one row or column cell by cell, so that columns can be judged in reading order too.
 @derive(Copy)
-struct Judge {
-    sum: f64 = 0.0
-    empty: f64 = 0.0
-    merges: f64 = 0.0
-    rising: f64 = 0.0
-    falling: f64 = 0.0
-    /// Further tiles equal to the last one seen.
-    run: f64 = 0.0
-    /// Monotony of the cell before.
-    before: f64 = 0.0
+struct Line {
+    first: i32 = 0
+    before: i32 = 0
+    /// All ups and downs between neighbours together.
+    steps: i32 = 0
+    /// Tiles that have an equal one next to them.
+    merges: i32 = 0
     last_tile: u8 = 0
-    started: bool = false
+    /// The last tile has already counted as one of an equal pair.
+    paired: bool = false
 }
 
-@inline
-fn Judge.see(mut j: Judge, p: Powers, exponent: u8) {
-    let at = exponent.to_u64()
-    j.sum += p.sum[at]
-    if exponent == 0 {
-        j.empty += 1.0
-    } else if exponent == j.last_tile {
-        j.run += 1.0
-    } else {
-        j.close_run()
-        j.last_tile = exponent
-    }
-    let here = p.monotony[at]
-    if j.started {
-        let step = j.before - here
-        if step > 0.0 { j.falling += step } else { j.rising -= step }
-    }
-    j.before = here
-    j.started = true
+@overflow(wrap) @inline
+fn Line.see(mut l: Line, exponent: u8, height: i32) {
+    l.steps += (height - l.before).abs()
+    l.before = height
+    if exponent == 0 { return }
+    let equal = exponent == l.last_tile
+    if equal { l.merges += if l.paired { 1 } else { 2 } }
+    l.paired = equal
+    l.last_tile = exponent
 }
 
-@inline
-fn Judge.close_run(mut j: Judge) {
-    if j.run > 0.0 {
-        j.merges += 1.0 + j.run
-        j.run = 0.0
-    }
-}
-
-/// How promising the line is: room, possible merges, and values in order.
-fn Judge.verdict(mut j: Judge) -> f64 {
-    j.close_run()
-    let disorder = if j.falling < j.rising { j.falling } else { j.rising }
-    ALIVE + EMPTY * j.empty + MERGES * j.merges - MONOTONY * disorder - SUM * j.sum
+/// How promising the line is, apart from the worth of its cells.
+@overflow(wrap) @inline
+fn Line.verdict(l: Line) -> i64 {
+    // All ups less all downs is last less first, which leaves the smaller of the two.
+    let disorder = (l.steps - (l.before - l.first).abs()) / 2
+    ALIVE + MERGES * l.merges.to_i64() - MONOTONY * disorder.to_i64()
 }
 
 /// What the search already knows about a board: a hash table with open addressing.
@@ -144,12 +130,19 @@ fn Seen.put(mut t: Seen, board: u64, depth: u64, value: f64) {
     t.slots[at] = Slot { board, value, stamp: t.round + depth }
 }
 
+/// A packed board and its transpose: moves up and down slide the rows of the transpose.
+@derive(Copy, Eq)
+struct Packed {
+    rows: u64
+    columns: u64
+}
+
 pub struct Solver {
-    powers: Powers
+    weights: Weights
     /// Every possible row after a slide to the left, and to the right.
     left: Vec<u16> = []
     right: Vec<u16> = []
-    scores: Vec<f64> = []
+    scores: Vec<i32> = []
     seen: Seen = Seen {}
     nodes: u64 = 0
 }
@@ -175,6 +168,7 @@ fn slide_row(row: u64) -> u64 {
 }
 
 /// Swaps rows and columns.
+@overflow(wrap)
 fn transpose(board: u64) -> u64 {
     let a = (board & 0xF0F00F0FF0F00F0F) | (board & 0x0000F0F00000F0F0) << 12 | (board & 0x0F0F00000F0F0000) >> 12
     (a & 0xFF00FF0000FF00FF) | (a & 0x00FF00FF00000000) >> 24 | (a & 0x00000000FF00FF00) << 24
@@ -185,7 +179,11 @@ fn count_holes(board: u64) -> u64 {
     16 - (any & 0x1111111111111111).popcount()
 }
 
-pub fn Solver.new() -> Solver { Solver { powers: Powers.new() } }
+/// Spreads a row over the four rows that cross it.
+@overflow(wrap) @inline(always)
+fn spread(row: u64) -> u64 { (row | row << 12 | row << 24 | row << 36) & 0x000F000F000F000F }
+
+pub fn Solver.new() -> Solver { Solver { weights: Weights.new() } }
 
 /// Fills the tables for packed boards, which takes a moment.
 fn Solver.prepare(mut s: Solver) {
@@ -195,49 +193,66 @@ fn Solver.prepare(mut s: Solver) {
     for row in 0..ROWS {
         s.left.push(slide_row(row).to_u16())
         s.right.push(mirror(slide_row(mirror(row))).to_u16())
-        let judge = Judge {}
-        for i in 0u64..4 { judge.see(s.powers, nibble(row, i)) }
-        s.scores.push(judge.verdict())
+        let first = s.weights.height[row & 15]
+        let line = Line { first, before: first }
+        let worth: i64 = 0
+        for i in 0u64..4 {
+            let cell = nibble(row, i)
+            line.see(cell, s.weights.height[cell.to_u64()])
+            worth += s.weights.worth[cell.to_u64()]
+        }
+        s.scores.push((line.verdict() + worth).to_i32())
     }
     s.seen.slots = Vec.filled<Slot>(SLOTS, Slot {})
 }
 
 /// The best move, or `.None` if there is none left.
 pub fn Solver.best(mut s: Solver, g: Game) -> Option<Dir> {
-    let cells = Vec.with_capacity<u8>(g.cells.len())
-    let fits = g.side == SIDE
-    for tile in g.cells {
-        let exponent = tile.exponent().to_u8()
-        if exponent > PACKED_MAX { fits = false }
-        cells.push(exponent)
+    if g.side > WHOLE_SIDE {
+        if s.best_by_bands(g) is .Some(dir) { return .Some(dir) }
     }
-    if !fits { return s.best_on_any(g.side, cells) }
+    let part = Part {}
+    part.load(g, 0, g.side, g.side)
+    let fits = g.side == SIDE
+    for cell in part.cells {
+        if cell > PACKED_MAX { fits = false }
+    }
+    if !fits { return s.best_on_any(mut part) }
     if s.left.is_empty() { s.prepare() }
-    let board: u64 = 0
-    for i in 0..cells.len() { board = board | cells[i].to_u64() << (4 * i) }
+    let rows: u64 = 0
+    for i in 0u64..16 { rows = rows | part.cells[i].to_u64() << (4 * i) }
+    s.best_packed(Packed { rows, columns: transpose(rows) })
+}
+
+fn Solver.best_packed(mut s: Solver, board: Packed) -> Option<Dir> {
     s.nodes = 0
-    let choice: Option<Dir> = .None
+    let choice = Choice {}
     for depth in 1..=MAX_DEPTH {
         let before = s.nodes
         s.seen.clear()
-        choice = .None
-        let most: f64 = 0.0
+        choice = Choice {}
         for dir in DIRS {
             let next = s.slide(board, dir)
-            if next == board { continue }
-            let value = s.after_move(next, depth, 1.0)
-            if choice.is_none() || value > most {
-                choice = .Some(dir)
-                most = value
-            }
+            if next != board { choice.offer(dir, s.after_move(next, depth, 1.0)) }
         }
         // One level deeper costs about as much again, several times over.
         if (s.nodes - before) * 6 > NODES { break }
     }
-    choice
+    choice.dir
 }
 
-@inline
+/// The first of the best-rated moves.
+@derive(Copy)
+struct Choice {
+    dir: Option<Dir> = .None
+    most: f64 = 0.0
+}
+
+fn Choice.offer(mut c: Choice, dir: Dir, value: f64) {
+    if c.dir.is_none() || value > c.most { c = Choice { dir: .Some(dir), most: value } }
+}
+
+@overflow(wrap) @inline
 fn along(table: [u16], board: u64) -> u64 {
     table[board & 0xffff].to_u64()
         | table[(board >> 16) & 0xffff].to_u64() << 16
@@ -246,46 +261,114 @@ fn along(table: [u16], board: u64) -> u64 {
 }
 
 @inline
-fn Solver.slide(s: Solver, board: u64, dir: Dir) -> u64 {
+fn Solver.slide(s: Solver, board: Packed, dir: Dir) -> Packed {
     match dir {
-        Dir.Left => along(s.left, board)
-        Dir.Right => along(s.right, board)
-        Dir.Up => transpose(along(s.left, transpose(board)))
-        Dir.Down => transpose(along(s.right, transpose(board)))
+        Dir.Left => across_rows(along(s.left, board.rows))
+        Dir.Right => across_rows(along(s.right, board.rows))
+        Dir.Up => across_columns(along(s.left, board.columns))
+        Dir.Down => across_columns(along(s.right, board.columns))
     }
 }
 
-fn Solver.judge(s: Solver, board: u64) -> f64 {
-    let columns = transpose(board)
-    let scores: [f64] = s.scores
-    let total: f64 = 0.0
-    // In this order: sums of floating point numbers depend on it.
-    for i in 0u64..4 { total += scores[(board >> (16 * i)) & 0xffff] }
-    for i in 0u64..4 { total += scores[(columns >> (16 * i)) & 0xffff] }
-    total
+@inline
+fn across_rows(rows: u64) -> Packed { Packed { rows, columns: transpose(rows) } }
+
+@inline
+fn across_columns(columns: u64) -> Packed { Packed { rows: transpose(columns), columns } }
+
+/// Judgement of all rows of a packed board.
+@overflow(wrap) @inline(always)
+fn judge_rows(scores: [i32], board: u64) -> i32 {
+    scores[board & 0xffff] + scores[(board >> 16) & 0xffff] + scores[(board >> 32) & 0xffff] + scores[board >> 48]
 }
 
 /// Average outcome over every tile that may appear on `board`.
-fn Solver.after_move(mut s: Solver, board: u64, depth: u64, chance: f64) -> f64 {
+@overflow(wrap)
+fn Solver.after_move(mut s: Solver, board: Packed, depth: u64, chance: f64) -> f64 {
     s.nodes += 1
-    if depth == 0 || chance < UNLIKELY { return s.judge(board) }
-    let known = s.seen.slots[s.seen.find(board)]
+    if chance < UNLIKELY { return (judge_rows(s.scores, board.rows) + judge_rows(s.scores, board.columns)).to_f64() }
+    let known = s.seen.slots[s.seen.find(board.rows)]
     if known.stamp >= s.seen.round + depth { return known.value }
-    let empty = count_holes(board).to_f64()
-    let each = chance / empty
-    let total: f64 = 0.0
-    for i in 0u64..16 {
-        if (board >> (4 * i)) & 15 != 0 { continue }
-        total += 0.9 * s.best_reply(board | 1u64 << (4 * i), depth - 1, each * 0.9)
-        total += 0.1 * s.best_reply(board | 2u64 << (4 * i), depth - 1, each * 0.1)
+    let empty = count_holes(board.rows)
+    let value: f64 = 0.0
+    if depth == 1 {
+        // About as many positions as the four replies to either tile lead to.
+        s.nodes += 6 * empty
+        value = s.last_level(board, empty)
+    } else {
+        let each = chance / empty.to_f64()
+        for i in 0u64..16 {
+            if (board.rows >> (4 * i)) & 15 != 0 { continue }
+            let across = 16 * (i % 4) + i / 4 * 4
+            let two = Packed { rows: board.rows | 1u64 << (4 * i), columns: board.columns | 1u64 << across }
+            let four = Packed { rows: board.rows | 2u64 << (4 * i), columns: board.columns | 2u64 << across }
+            value += 0.9 * s.best_reply(two, depth - 1, each * 0.9)
+            value += 0.1 * s.best_reply(four, depth - 1, each * 0.1)
+        }
+        value /= empty.to_f64()
     }
-    let value = total / empty
-    s.seen.put(board, depth, value)
+    s.seen.put(board.rows, depth, value)
     value
 }
 
+/// The best judgement after a tile appears in each cell, 0 if nothing moves.
+@derive(Copy)
+struct Replies {
+    twos: [i32; 16]
+    fours: [i32; 16]
+}
+
+/// Slides the rows of `board` one way after one more tile in any cell. Such a tile changes only its
+/// own row, so the others are worked out once for all of them. Going one cell further along a row
+/// or to the next row adds `step` or `line` to the index into `out`.
+@overflow(wrap) @inline(always)
+fn reply(mut out: Replies, table: [u16], scores: [i32], board: u64, step: u64, line: u64)
+// Known lengths spare the checks of the index in the inner loop.
+requires table.len() == 65536 && scores.len() == 65536
+{
+    let slid = along(table, board)
+    let total = judge_rows(scores, slid)
+    let across = transpose(slid)
+    for y in 0u64..4 {
+        let row = (board >> (16 * y)) & 0xffff
+        let before = (slid >> (16 * y)) & 0xffff
+        let others = total - scores[before]
+        // Whether one of the other rows moves.
+        let moves = (board ^ slid) & ~(0xffffu64 << (16 * y)) != 0
+        for x in 0u64..4 {
+            if (row >> (4 * x)) & 15 != 0 { continue }
+            let at = y * line + x * step
+            for exponent in 1u64..=2 {
+                let tried = row | exponent << (4 * x)
+                let after = table[tried].to_u64()
+                if after == tried && !moves { continue }
+                let rating = others + scores[after] + judge_rows(scores, across ^ spread(after ^ before) << (4 * y))
+                if exponent == 1 {
+                    if rating > out.twos[at] { out.twos[at] = rating }
+                } else if rating > out.fours[at] {
+                    out.fours[at] = rating
+                }
+            }
+        }
+    }
+}
+
+/// What `after_move` finds for the last tile of the search, where nearly all the time goes.
+@overflow(wrap)
+fn Solver.last_level(s: Solver, board: Packed, empty: u64) -> f64 {
+    let out = Replies { twos: [0; 16], fours: [0; 16] }
+    reply(mut out, s.left, s.scores, board.rows, 1, 4)
+    reply(mut out, s.right, s.scores, board.rows, 1, 4)
+    reply(mut out, s.left, s.scores, board.columns, 4, 1)
+    reply(mut out, s.right, s.scores, board.columns, 4, 1)
+    let sum: i64 = 0
+    for at in 0u64..16 { sum += 9 * out.twos[at].to_i64() + out.fours[at].to_i64() }
+    // Whole numbers until here, so the order of the cells cannot matter.
+    sum.to_f64() / (10 * empty).to_f64()
+}
+
 /// 0 when the game is lost, which is worse than any living board.
-fn Solver.best_reply(mut s: Solver, board: u64, depth: u64, chance: f64) -> f64 {
+fn Solver.best_reply(mut s: Solver, board: Packed, depth: u64, chance: f64) -> f64 {
     let most: f64 = 0.0
     for dir in DIRS {
         let next = s.slide(board, dir)
@@ -296,68 +379,168 @@ fn Solver.best_reply(mut s: Solver, board: u64, depth: u64, chance: f64) -> f64 
     most
 }
 
-fn Solver.best_on_any(s: Solver, side: u64, cells: [u8]) -> Option<Dir> {
+fn Solver.best_on_any(s: Solver, mut board: Part) -> Option<Dir> {
+    let side = board.width
     let depth: u64 = if side <= 3 { 3 } else if side <= 8 { 2 } else if side <= 20 { 1 } else { 0 }
-    let choice: Option<Dir> = .None
-    let most: f64 = 0.0
+    let choice = Choice {}
+    let next = Part {}
     for dir in DIRS {
-        let next: Vec<u8> = []
-        if !slide_cells(side, cells, dir, mut next) { continue }
-        let value = s.sampled(side, mut next, depth)
-        if choice.is_none() || value > most {
-            choice = .Some(dir)
-            most = value
-        }
+        if board.slide_into(mut next, dir) { choice.offer(dir, sampled(s.weights, mut next, depth)) }
     }
-    choice
+    choice.dir
 }
 
-/// Like `after_move`, but only a few evenly spread cells stand for all empty ones.
-fn Solver.sampled(s: Solver, side: u64, mut cells: Vec<u8>, depth: u64) -> f64 {
-    if depth == 0 { return s.judge_cells(side, cells) }
-    let empty: Vec<u64> = []
-    for at in 0..cells.len() {
-        if cells[at] == 0 { empty.push(at) }
-    }
-    let step = (empty.len() + SAMPLES - 1) / SAMPLES
-    let total: f64 = 0.0
-    let tried: f64 = 0.0
-    let i: u64 = 0
-    while i < empty.len() {
-        cells[empty[i]] = 1
-        let most: f64 = 0.0
-        for dir in DIRS {
-            let next: Vec<u8> = []
-            if !slide_cells(side, cells, dir, mut next) { continue }
-            let value = s.sampled(side, mut next, depth - 1)
-            if value > most { most = value }
+/// The move that improves a few bands of lines most: on a large board they stand for all others.
+/// `.None` if nothing moves in any of them.
+fn Solver.best_by_bands(s: Solver, g: Game) -> Option<Dir> {
+    let choice = Choice {}
+    let band = Part {}
+    let next = Part {}
+    for pair in 0u64..2 {
+        let moved: [bool; 2] = [false; 2]
+        let gains: [i64; 2] = [0; 2]
+        for index in 0..BANDS {
+            let start = index * (g.side - BAND) / (BANDS - 1)
+            // Whole columns for moves up and down, whole rows for the others.
+            if pair == 0 { band.load(g, start, BAND, g.side) } else { band.load(g, start * g.side, g.side, BAND) }
+            let before = band.judge(s.weights)
+            for i in 0u64..2 {
+                if band.slide_into(mut next, DIRS[2 * pair + i]) {
+                    moved[i] = true
+                    gains[i] += next.judge(s.weights) - before
+                }
+            }
         }
-        total += most
-        tried += 1.0
-        cells[empty[i]] = 0
-        i += step
+        for i in 0u64..2 {
+            if moved[i] { choice.offer(DIRS[2 * pair + i], gains[i].to_f64()) }
+        }
     }
-    total / tried
+    choice.dir
 }
 
-fn Solver.judge_cells(s: Solver, side: u64, cells: [u8]) -> f64 {
+/// Average outcome over a few evenly spread cells that stand for all empty ones.
+@overflow(wrap)
+fn sampled(w: Weights, mut board: Part, depth: u64) -> f64 {
+    if depth == 0 { return board.judge(w).to_f64() }
+    let empty: u64 = 0
+    for cell in board.cells {
+        if cell == 0 { empty += 1 }
+    }
+    let step = (empty + SAMPLES - 1) / SAMPLES
     let total: f64 = 0.0
+    let hole: u64 = 0
+    let next = Part {}
+    for at in 0..board.cells.len() {
+        if board.cells[at] != 0 { continue }
+        if hole % step == 0 {
+            board.cells[at] = 1
+            let most: f64 = 0.0
+            for dir in DIRS {
+                if !board.slide_into(mut next, dir) { continue }
+                let value = sampled(w, mut next, depth - 1)
+                if value > most { most = value }
+            }
+            total += most
+            board.cells[at] = 0
+        }
+        hole += 1
+    }
+    total / ((empty + step - 1) / step).to_f64()
+}
+
+/// Cells of a part of a board, row by row, and what the search needs to work on them.
+struct Part {
+    width: u64 = 0
+    cells: Vec<u8> = []
+    lines: Vec<Line> = []
+    slides: Vec<Slide> = []
+}
+
+/// Copies `height` rows of `width` cells, the first of which is cell `first`.
+fn Part.load(mut p: Part, g: Game, first: u64, width: u64, height: u64) {
+    p.width = width
+    p.cells.clear()
+    p.cells.reserve(width * height)
+    for row in 0..height {
+        for tile in g.cells[first + row * g.side..first + row * g.side + width] { p.cells.push(tile.exponent().to_u8()) }
+    }
+}
+
+/// How promising all rows and columns are: room, possible merges, and values in order.
+@overflow(wrap)
+fn Part.judge(mut p: Part, w: Weights) -> i64 {
+    let width = p.width
+    p.lines.clear()
+    for x in 0..width {
+        let first = w.height[p.cells[x].to_u64()]
+        p.lines.push(Line { first, before: first })
+    }
+    let total: i64 = 0
     // All columns at once, because jumping from row to row is slow on large boards.
-    let columns = Vec.filled<Judge>(side, Judge {})
-    for y in 0..side {
-        let row = cells[y * side..(y + 1) * side]
-        let judge = Judge {}
-        for x in 0..side {
-            judge.see(s.powers, row[x])
-            columns[x].see(s.powers, row[x])
+    for y in 0..p.cells.len() / width {
+        let row = p.cells[y * width..(y + 1) * width]
+        let first = w.height[row[0].to_u64()]
+        let line = Line { first, before: first }
+        let worth: i64 = 0
+        for x in 0..width {
+            let cell = row[x]
+            let height = w.height[cell.to_u64()]
+            line.see(cell, height)
+            p.lines[x].see(cell, height)
+            worth += w.worth[cell.to_u64()]
         }
-        total += judge.verdict()
+        total += line.verdict() + 2 * worth
     }
-    for x in 0..side {
-        let column = columns[x]
-        total += column.verdict()
-    }
+    for line in p.lines { total += line.verdict() }
     total
+}
+
+/// Fills `out` with the cells after a move; false if nothing moves.
+@overflow(wrap)
+fn Part.slide_into(mut p: Part, mut out: Part, dir: Dir) -> bool {
+    let width = p.width
+    let height = p.cells.len() / width
+    out.width = width
+    // The same memory again, because a new block for every slide takes longer.
+    if out.cells.len() == p.cells.len() {
+        std.slice.fill<u8>(mut out.cells, 0)
+    } else {
+        out.cells = Vec.filled<u8>(p.cells.len(), 0)
+    }
+    let moved = false
+    if dir is .Left | .Right {
+        let back = dir is .Right
+        for y in 0..height {
+            let first = y * width
+            let last = first + width - 1
+            let slide = Slide {}
+            for pos in 0..width {
+                let cell = p.cells[if back { last - pos } else { first + pos }]
+                if cell == 0 { continue }
+                let place = slide.take(cell, MAX_EXPONENT)
+                let merged = slide.last == 0
+                out.cells[if back { last - place } else { first + place }] = if merged { cell + 1 } else { cell }
+                if merged || place != pos { moved = true }
+            }
+        }
+        return moved
+    }
+    let back = dir is .Down
+    p.slides.clear()
+    for _ in 0..width { p.slides.push(Slide {}) }
+    // Row by row as well, which fills all columns at once.
+    for pos in 0..height {
+        let first = (if back { height - 1 - pos } else { pos }) * width
+        for x in 0..width {
+            let cell = p.cells[first + x]
+            if cell == 0 { continue }
+            let place = p.slides[x].take(cell, MAX_EXPONENT)
+            let merged = p.slides[x].last == 0
+            out.cells[(if back { height - 1 - place } else { place }) * width + x] = if merged { cell + 1 } else { cell }
+            if merged || place != pos { moved = true }
+        }
+    }
+    moved
 }
 
 /// Where the next tile of a line goes, and the tile it could merge with.
@@ -368,7 +551,7 @@ struct Slide {
 }
 
 /// Takes `cell` into the line and returns its position there. It has merged if `last` is now 0.
-@inline
+@overflow(wrap) @inline
 fn Slide.take(mut s: Slide, cell: u8, most: u8) -> u64 {
     if cell == s.last && cell < most {
         s.last = 0
@@ -377,27 +560,4 @@ fn Slide.take(mut s: Slide, cell: u8, most: u8) -> u64 {
     s.last = cell
     s.place += 1
     s.place - 1
-}
-
-/// Fills `out` with the cells after a move; false if nothing moves.
-fn slide_cells(side: u64, cells: [u8], dir: Dir, mut out: Vec<u8>) -> bool {
-    out = Vec.filled<u8>(cells.len(), 0)
-    let slots = Vec.filled<Slide>(side, Slide {})
-    let vertical = dir is .Up | .Down
-    let l = lines(side, dir)
-    let changed = false
-    // Row by row in both cases: a move up or down then fills all columns at once.
-    for outer in 0..side {
-        for inner in 0..side {
-            let line = if vertical { inner } else { outer }
-            let pos = if vertical { outer } else { inner }
-            let cell = cells[l.at(line, pos)]
-            if cell == 0 { continue }
-            let place = slots[line].take(cell, MAX_EXPONENT)
-            let merged = slots[line].last == 0
-            out[l.at(line, place)] = if merged { cell + 1 } else { cell }
-            if merged || place != pos { changed = true }
-        }
-    }
-    changed
 }

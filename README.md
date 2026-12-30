@@ -31,6 +31,7 @@ colours.
 screen names the seed.
 
 **Solver:** on 4 × 4 an expectimax search, which usually reaches 8192; other sizes search less deeply.
+Above 200 × 200 it judges eight bands of 25 lines instead of the whole board.
 It makes one move per frame and does not wait for the tiles of large boards to finish their slide.
 Its games do not count towards the best score, and Undo returns to where it took over.
 

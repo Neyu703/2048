@@ -481,14 +481,14 @@ fn trips_end_where_the_slide_puts_the_tiles() {
   for dir in Dir::ALL {
     let mut game = Game::new(30, 5, 1);
     for _ in 0..3 {
-      game.turn(dir);
-      game.turn(Dir::Left);
+      game.advance(dir);
+      game.advance(Dir::Left);
     }
     let mut sums = vec![0; 900];
     for trip in game.trips(dir) {
       sums[trip.to] += trip.value;
     }
-    game.slide(dir);
+    assert!(game.slide(dir, |_| ()));
     let values: Vec<u32> = game
       .cells
       .iter()

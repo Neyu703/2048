@@ -2,6 +2,7 @@
 import { describe, expect, it, test } from 'vitest'
 import { letter } from '../src/engine/digits.ts'
 import {
+  advance,
   canMove,
   countEmpty,
   DIRECTIONS,
@@ -19,7 +20,7 @@ import {
 } from '../src/engine/game.ts'
 import { compact, perSecond, createMeter, NO_FIGURES, type Meter } from '../src/engine/meter.ts'
 import { fingerprint, playout, solve } from '../src/engine/playout.ts'
-import { fromBigInt, mix, modulo, toBigInt, word } from '../src/engine/random.ts'
+import { createDice, fromBigInt, mix, modulo, toBigInt, word } from '../src/engine/random.ts'
 import { decode, encode } from '../src/engine/save.ts'
 import { assist, bestOf, newSession, play, restart, undo, withBest } from '../src/engine/session.ts'
 import { createSolver } from '../src/engine/solver.ts'
@@ -46,6 +47,18 @@ test('chance is SplitMix64', () => {
     expect(BigInt(modulo(state, 999_983))).toBe(value % 999_983n)
   }
   expect(fromBigInt(value)).toEqual(state)
+})
+
+test('dice roll what chance gives', () => {
+  const dice = createDice(word(42))
+  let state = word(42)
+  for (const below of [10, 999_983, 3, 1_000_000, 1, 2 ** 20]) {
+    for (let round = 0; round < 500; round++) {
+      state = mix(state)
+      expect(dice.roll(below)).toBe(modulo(state, below))
+    }
+  }
+  expect(dice.seed()).toEqual(state)
 })
 
 describe('rules', () => {
@@ -203,16 +216,17 @@ describe('save', () => {
 })
 
 describe('solver', () => {
-  /** The same table is in `tests/speed.rs` of rust-2048. */
+  /** The same table is in `rust/tests/speed.rs`. */
   it.each([
     [3, 1, 149, 1944, 16176821250273097948n],
-    [4, 42, 300, 4544, 2921082491767896242n],
-    [4, 7, 300, 4568, 4210059506874089007n],
+    [4, 42, 300, 4588, 1534898488565048016n],
+    [4, 7, 300, 4528, 1913196934155388078n],
     [5, 42, 300, 4548, 13215119800768473746n],
     [8, 42, 300, 18364, 1919427911068771540n],
     [10, 42, 300, 26056, 8603156264507617554n],
     [20, 42, 300, 74568, 16824146558596232787n],
     [100, 42, 300, 4515152, 1540854200112873802n],
+    [230, 42, 300, 26234644, 11755567702839931720n],
   ])(
     'plays %i × %i like Rust does',
     (side, seed, moves, score, print) => {
@@ -230,6 +244,24 @@ describe('solver', () => {
     expect(best(board([MAX_EXPONENT, MAX_EXPONENT, ...empty]))).toBeDefined()
     expect(best(board(STUCK))).toBeUndefined()
     expect(best(board([1, 2, 1, 2, 1, 2, 1, 2, 1]))).toBeUndefined()
+  })
+
+  test('remembers more positions than its table starts with', () => {
+    const cells = [6, 8, 9, 13, 2, 3, 5, 7, 1, 2, 3, 4, 1, 1, 3, 2]
+    expect(createSolver()(board(cells))).toBe('right')
+  })
+
+  test('finds the only move of a large board, of which it looks at some lines first', () => {
+    const best = createSolver()
+    const side = 230
+    const cells = Array.from({ length: side * side }, (_, at) => {
+      return 1 + ((Math.floor(at / side) + (at % side)) % 2)
+    })
+    expect(best(board(cells))).toBeUndefined()
+    // Row and column 26 lie between the first two bands.
+    cells[26 * side + 26] = 2
+    const direction = best(board(cells))
+    expect(direction && advance(board(cells), direction)).toBeDefined()
   })
 })
 

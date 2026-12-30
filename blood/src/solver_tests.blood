@@ -2,16 +2,17 @@ namespace blood2048
 
 /// The same runs in the Rust and the React version end with the same numbers.
 test "every implementation plays the same moves" {
-    let runs: [[u64; 5]; 7] = [
+    let runs: [[u64; 5]; 8] = [
         [3, 1, 300, 149, 16176821250273097948]
-        [4, 42, 300, 300, 2921082491767896242]
+        [4, 42, 300, 300, 1534898488565048016]
         [4, 7, 100, 100, 0]
         [5, 42, 300, 300, 13215119800768473746]
         [8, 42, 300, 300, 1919427911068771540]
         [10, 42, 300, 300, 8603156264507617554]
         [20, 42, 300, 300, 16824146558596232787]
+        [230, 42, 60, 60, 3034530600370387701]
     ]
-    for i in 0..7u64 {
+    for i in 0..8u64 {
         let game = blood2048.playout.solve(runs[i][0], runs[i][1], runs[i][2])
         assert game.moves == runs[i][3]
         assert runs[i][4] == 0 || blood2048.playout.fingerprint(game) == runs[i][4]
@@ -28,6 +29,19 @@ test "a tile too large to be packed still gets a move" {
     let solver = Solver.new()
     assert solver.best(g).is_some()
     assert solver.left.is_empty()
+}
+
+/// Only some lines of a large board are looked at, unless none of them moves.
+test "the solver finds the only move of a large board" {
+    let side: u64 = 230
+    let g = Game { side, cells: Vec.filled<Tile>(side * side, Tile {}) }
+    for at in 0..side * side { g.cells[at] = Tile { id: 1, value: 2u32 << ((at / side + at % side) % 2).to_u32() } }
+    let solver = Solver.new()
+    assert solver.best(g).is_none()
+    // Row and column 26 lie between the first two bands.
+    g.cells[26 * side + 26] = Tile { id: 1, value: 4 }
+    let ghosts: Vec<Ghost> = []
+    assert solver.best(g) is .Some(dir) && g.turn(dir, mut ghosts)
 }
 
 test "packed rows slide like the board" {

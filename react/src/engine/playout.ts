@@ -1,5 +1,5 @@
 /** Runs without a screen, for measuring speed and for comparing implementations. */
-import { DIRECTIONS, MAX_SEED, newGame, SIDE, turn, type Game } from './game.ts'
+import { advance, DIRECTIONS, MAX_SEED, newGame, SIDE, type Game } from './game.ts'
 import { fromBigInt, mix, modulo, toBigInt, word, xor } from './random.ts'
 import { createSolver } from './solver.ts'
 
@@ -14,7 +14,7 @@ export const playout = (seed: number, moves: number): bigint => {
     const first = modulo(choice, 4)
     let next: Game | undefined
     for (let tried = 0; tried < 4 && !next; tried++) {
-      next = turn(game, DIRECTIONS[(first + tried) % 4]!)?.game
+      next = advance(game, DIRECTIONS[(first + tried) % 4]!)
     }
     if (next) {
       game = next
@@ -33,9 +33,9 @@ export const solve = (side: number, seed: number, moves: number): Game => {
   let game = newGame(side, seed)
   while (game.moves < moves) {
     const direction = best(game)
-    const moved = direction && turn(game, direction)
-    if (!moved) break
-    game = moved.game
+    const next = direction && advance(game, direction)
+    if (!next) break
+    game = next
   }
   return game
 }

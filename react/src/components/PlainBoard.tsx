@@ -65,28 +65,53 @@ const paintSquares = (
   })
 }
 
+/** An image with one pixel for each cell. */
+type Small = { canvas: HTMLCanvasElement; image: ImageData | undefined; pixels: Uint32Array }
+
+const createSmall = (): Small => ({
+  canvas: document.createElement('canvas'),
+  image: undefined,
+  pixels: new Uint32Array(0),
+})
+
+const fitSmall = (small: Small, side: number): ImageData => {
+  if (small.image?.width === side) return small.image
+  small.canvas.width = small.canvas.height = side
+  small.image = new ImageData(side, side)
+  small.pixels = new Uint32Array(small.image.data.buffer)
+  return small.image
+}
+
 const paintImage = (
   context: CanvasRenderingContext2D,
-  small: HTMLCanvasElement,
+  small: Small,
   game: Game,
   crossing: Crossing | undefined,
   width: number,
 ): void => {
-  const { side } = game
-  if (small.width !== side) small.width = small.height = side
-  const image = new ImageData(side, side)
-  const pixels = new Uint32Array(image.data.buffer).fill(PIXELS[0]!)
-  eachTile(game, crossing, (exponent, column, row) => {
-    pixels[Math.floor(row + 0.5) * side + Math.floor(column + 0.5)] = PIXELS[exponent]!
-  })
-  small.getContext('2d')?.putImageData(image, 0, 0)
+  const { side, cells } = game
+  const image = fitSmall(small, side)
+  const { pixels } = small
+  if (crossing) {
+    const { trips, share } = crossing
+    pixels.fill(PIXELS[0]!)
+    for (let at = 0; at < trips.length; at += 3) {
+      const from = trips[at + 1]!
+      const way = trips[at + 2]! - from
+      const step = Math.abs(way) < side ? 1 : side
+      pixels[from + Math.floor((way / step) * share + 0.5) * step] = PIXELS[trips[at]!]!
+    }
+  } else {
+    for (let at = 0; at < cells.length; at++) pixels[at] = PIXELS[cells[at]!]!
+  }
+  small.canvas.getContext('2d')?.putImageData(image, 0, 0)
   context.imageSmoothingEnabled = false
-  context.drawImage(small, 0, 0, width, width)
+  context.drawImage(small.canvas, 0, 0, width, width)
 }
 
 const paint = (
   element: HTMLCanvasElement,
-  small: HTMLCanvasElement,
+  small: Small,
   game: Game,
   width: number,
   crossing?: Crossing,
@@ -111,7 +136,7 @@ const paint = (
 type Show = (game: Game, width: number, slide: Slide | undefined, auto: boolean) => void
 
 const createPainter = (element: HTMLCanvasElement): Readonly<{ show: Show; stop: () => void }> => {
-  const small = document.createElement('canvas')
+  const small = createSmall()
   /** Paints the latest board; missing until there is one. */
   let draw: ((crossing?: Crossing) => void) | undefined
   /** The last slide that has been started, so that turning the phone does not repeat it. */
