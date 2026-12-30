@@ -58,6 +58,7 @@ pub struct Setup {
   pub seed: Rect,
   pub same_seed: Rect,
   pub choices: [Rect; 2],
+  pub build: Rect,
 }
 
 /// Smallest tile with a number on it.
@@ -92,6 +93,7 @@ impl Setup {
       seed,
       same_seed,
       choices: row(56.0, 52.0).halves(PAIR_GAP),
+      build: row(111.0, 16.0),
     }
   }
 }

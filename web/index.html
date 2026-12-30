@@ -7,6 +7,7 @@
 <meta property="og:title" content="2048 in Rust">
 <meta property="og:description" content="Slide, merge, reach 2048. Written in Rust, running as WebAssembly.">
 <meta property="og:image" content="https://neyu703.github.io/rust-2048/icon-512.png">
+<meta name="build" content="{{BUILD}}">
 <meta name="theme-color" content="{{STAGE}}">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -58,6 +59,8 @@
   document.querySelector('#failed button').onclick = reload
   const loading = document.getElementById('loading')
   try {
+    // Diagnostics: a button that shares a one-screen report.
+    if (new URLSearchParams(location.search).has('log')) await import('./log.js?key=rust-2048&build={{BUILD}}')
     const { default: start } = await import('./{{SCRIPT}}')
     await start({ module_or_path: '{{WASM}}' })
     loading.remove()

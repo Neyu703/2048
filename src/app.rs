@@ -53,6 +53,8 @@ pub struct App {
   pointer: Pointer,
   gesture: Gesture,
   reduced_motion: bool,
+  /// Id of the deployed build, empty when unknown.
+  build: String,
   /// Present while the performance figures are shown.
   meter: Option<Meter>,
   setup: Option<Setup>,
@@ -100,12 +102,13 @@ impl App {
       .unwrap_or_else(|| Session::new(seed));
     Self {
       motion: Motion::none(),
+      meter: session.figures.then(Meter::default),
       session,
       layout: Layout::new(0.0, 0.0, SIDE),
       pointer: Pointer::default(),
       gesture: Gesture::Idle,
       reduced_motion: false,
-      meter: None,
+      build: String::new(),
       setup: None,
       auto: None,
       solver: None,
@@ -117,6 +120,10 @@ impl App {
     self.size = (width, height);
     self.layout = Layout::new(width, height, self.session.game.side);
     self.rest();
+  }
+
+  pub fn set_build(&mut self, build: String) {
+    self.build = build;
   }
 
   pub const fn set_reduced_motion(&mut self, reduced: bool) {
@@ -134,7 +141,8 @@ impl App {
         Some(_) => None,
         None => Some(Meter::new(None, None)),
       };
-      return false;
+      self.session.figures = self.meter.is_some();
+      return true;
     }
     // Whatever the player does takes over from the solver.
     let stopped = self.auto.take().is_some();
@@ -351,6 +359,7 @@ impl App {
       readout: self.meter.as_ref().map(Meter::readout),
       auto: self.auto(),
       setup: self.setup.as_ref().map(|setup| setup.side),
+      build: &self.build,
     }
   }
 

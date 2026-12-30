@@ -129,6 +129,7 @@ pub struct View<'a> {
   pub auto: bool,
   /// Side length chosen in the open dialog.
   pub setup: Option<usize>,
+  pub build: &'a str,
 }
 
 /// The name of an action for a screen reader.
@@ -436,14 +437,20 @@ fn run_label(session: &Session) -> String {
   format!("Score {} in {} moves", game.score, game.moves)
 }
 
-fn dialog(layout: &Layout, side: usize) -> Vec<Shape> {
+fn dialog(layout: &Layout, side: usize, build: &str) -> Vec<Shape> {
   let setup = &layout.setup;
   let slider = setup.slider;
   let handle = slider.x + share_of(side) * (slider.w - HANDLE);
   let middle = slider.centre().1;
   let bar = |x: f64, w: f64| Rect::new(x, middle - 3.0, w, 6.0);
   let label = setup.seed_label;
+  let version = if build.is_empty() {
+    String::new()
+  } else {
+    format!("Build {build}")
+  };
   vec![
+    text(version, setup.build.centre(), 12.0, 500, theme::TEXT_MUTED),
     text(
       size_label(side),
       setup.size.centre(),
@@ -524,7 +531,7 @@ pub fn scene(view: &View, motion: &Motion, now: f64) -> Vec<Painted> {
   let mut shown = 1.0;
   if let Some(side) = view.setup {
     paint(1.0, vec![rect(layout.board, corner, theme::PANEL)]);
-    paint(1.0, dialog(layout, side));
+    paint(1.0, dialog(layout, side, view.build));
   } else if let Some(title) = headline(status) {
     shown = motion.veil(now);
     paint(shown * 0.95, vec![rect(layout.board, corner, theme::STAGE)]);

@@ -1,4 +1,4 @@
-//! The saved-game text: `2;bests;game;previous`. `bests` lists `side:score`, separated by commas.
+//! The saved-game text: `2;bests;game;previous`, plus `;p` while the figures are shown. `bests` lists `side:score`, separated by commas.
 //! A game is `side,seed,moves,score,flags,rng,cells` with one base 36 digit per cell for the exponent, so
 //! that even a million cells fit into the storage. `previous` may be empty.
 //! Storage is untrusted, so reading validates it all.
@@ -45,7 +45,8 @@ pub fn encode(session: &Session) -> String {
     .map(encode_game)
     .unwrap_or_default();
   let game = encode_game(&session.game);
-  format!("2;{};{game};{previous}", bests.join(","))
+  let figures = if session.figures { ";p" } else { "" };
+  format!("2;{};{game};{previous}{figures}", bests.join(","))
 }
 
 /// Builds a game from its parts, numbering its tiles from `first_id`.
@@ -117,6 +118,9 @@ fn decode_bests(text: &str) -> Option<BTreeMap<usize, u64>> {
 
 /// `None` for anything that is not a well-formed save.
 pub fn decode(text: &str) -> Option<Session> {
+  let (text, figures) = text
+    .strip_suffix(";p")
+    .map_or((text, false), |text| (text, true));
   let parts: Vec<&str> = text.split(';').collect();
   let &[version, best, game, previous] = parts.as_slice() else {
     return None;
@@ -142,6 +146,7 @@ pub fn decode(text: &str) -> Option<Session> {
     game,
     previous,
     best,
+    figures,
   };
   session.note_best();
   Some(session)

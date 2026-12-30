@@ -228,7 +228,9 @@ fn the_title_shows_and_hides_the_figures() {
     assert_eq!(title.action, Action::Meter);
     assert!(title.rect.h >= 44.0);
     assert!(app.meter().is_none() && !app.animating(0.0));
-    assert!(!app.run(METER, 0.0), "nothing to save");
+    assert!(app.run(METER, 0.0), "saved");
+    assert!(app.save().ends_with(";p"));
+    assert!(App::new(Some(&app.save()), 1).meter_shown());
     assert!(app.meter_shown() && app.animating(0.0));
     let scene = app.scene(0.0);
     for label in ["FPS", "Average", "1% low", "Worst", "Draw", "Moves/s"] {
@@ -482,4 +484,13 @@ fn trips_end_where_the_slide_puts_the_tiles() {
       .collect();
     assert_eq!(sums, values, "{dir:?}");
   }
+}
+
+#[test]
+fn the_dialog_names_the_build() {
+  let mut app = app(&session(PAIR));
+  app.run(SETUP, 0.0);
+  assert!(!says(&app.scene(0.0), "Build "));
+  app.set_build("1a2b3c4d".to_owned());
+  assert!(says(&app.scene(0.0), "Build 1a2b3c4d"));
 }

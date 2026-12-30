@@ -35,6 +35,7 @@ pub fn session(values: [u32; CELLS]) -> Session {
     game: board(values),
     previous: None,
     best: BTreeMap::new(),
+    figures: false,
   }
 }
 

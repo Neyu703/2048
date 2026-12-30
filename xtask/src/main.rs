@@ -77,6 +77,7 @@ fn build() -> Result {
       include_str!("../../web/index.html").to_owned(),
       |page, (name, colour)| page.replace(name, &theme::css(*colour)),
     )
+    .replace("{{BUILD}}", &digest(&wasm)[..8])
     .replace("{{WASM}}", &wasm_name)
     .replace("{{SCRIPT}}", &script_name);
 
@@ -90,7 +91,7 @@ fn build() -> Result {
     files.push((format!("icon-{size}.png"), image::icon(size)?));
   }
 
-  // The worker keeps the set above; the splash screen is only for iOS, which stores it itself.
+  // The worker keeps the set above. Diagnostics are not worth it, and the splash screen is only for iOS, which stores it itself.
   let names: Vec<String> = files
     .iter()
     .map(|(name, _)| if name == "index.html" { "./" } else { name })
@@ -107,6 +108,8 @@ fn build() -> Result {
     .replace("{{BUILD}}", &digest(&everything))
     .replace("{{FILES}}", &format!("[{}]", names.join(", ")));
   files.push(("sw.js".to_owned(), worker.into_bytes()));
+  let log = include_bytes!("../../web/log.js").to_vec();
+  files.push(("log.js".to_owned(), log));
   files.push((
     "splash-1284x2778.png".to_owned(),
     image::splash(1284, 2778)?,

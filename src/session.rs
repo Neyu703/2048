@@ -10,6 +10,8 @@ pub struct Session {
   pub previous: Option<Game>,
   /// Best score by side length.
   pub best: BTreeMap<usize, u64>,
+  /// The performance figures are shown.
+  pub figures: bool,
 }
 
 impl Session {
@@ -18,6 +20,7 @@ impl Session {
       game: Game::new(SIDE, seed, 1),
       previous: None,
       best: BTreeMap::new(),
+      figures: false,
     }
   }
 

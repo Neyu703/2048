@@ -162,29 +162,40 @@ impl Game {
   /// Slides and merges without spawning; `None` if nothing moved. Each tile merges at most once.
   pub fn slide(&mut self, dir: Dir) -> Option<Vec<Ghost>> {
     let side = self.side;
-    let before = std::mem::replace(&mut self.cells, vec![None; side * side]);
     let mut ghosts = Vec::new();
+    let mut changed = false;
     for line in 0..side {
-      let mut tiles = (0..side)
-        .filter_map(|pos| before[cell_at(side, dir, line, pos)])
-        .peekable();
-      let mut place = 0;
-      while let Some(tile) = tiles.next() {
-        let to = cell_at(side, dir, line, place);
-        place += 1;
-        let partner = tiles.next_if(|next| next.value == tile.value && tile.value < MAX_VALUE);
-        let Some(partner) = partner else {
-          self.cells[to] = Some(tile);
+      // Tiles only move towards the edge, so one pass within the board is enough.
+      let (mut place, mut open) = (0, false);
+      for pos in 0..side {
+        let from = cell_at(side, dir, line, pos);
+        let Some(tile) = self.cells[from] else {
           continue;
         };
-        let merged = self.tile(tile.value * 2);
-        self.cells[to] = Some(merged);
-        self.score += u64::from(merged.value);
-        self.won |= merged.value == WIN_VALUE;
-        ghosts.extend([Ghost { tile, to }, Ghost { tile: partner, to }]);
+        if open && tile.value < MAX_VALUE {
+          let to = cell_at(side, dir, line, place - 1);
+          let partner = self.cells[to].filter(|partner| partner.value == tile.value);
+          if let Some(partner) = partner {
+            let merged = self.tile(tile.value * 2);
+            self.cells[from] = None;
+            self.cells[to] = Some(merged);
+            self.score += u64::from(merged.value);
+            self.won |= merged.value == WIN_VALUE;
+            ghosts.extend([Ghost { tile: partner, to }, Ghost { tile, to }]);
+            (open, changed) = (false, true);
+            continue;
+          }
+        }
+        if place != pos {
+          self.cells[from] = None;
+          self.cells[cell_at(side, dir, line, place)] = Some(tile);
+          changed = true;
+        }
+        place += 1;
+        open = true;
       }
     }
-    (self.cells != before).then_some(ghosts)
+    changed.then_some(ghosts)
   }
 
   /// Where every tile goes when the board slides, for boards too large to follow single tiles.

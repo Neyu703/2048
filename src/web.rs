@@ -715,7 +715,11 @@ fn main() -> Result {
   keep_storage(&window);
 
   let seed = short_seed(js_sys::Math::random().to_bits());
-  let app = App::new(saved.as_deref(), seed);
+  let mut app = App::new(saved.as_deref(), seed);
+  let build = document
+    .query_selector("meta[name=build]")?
+    .and_then(|meta| meta.get_attribute("content"));
+  app.set_build(build.unwrap_or_default());
   let mut buttons = Vec::new();
   for control in ACTIONS {
     let button = button(&document, spoken(control), "control")?;
@@ -767,7 +771,9 @@ fn main() -> Result {
   listen_to_input(&ui)?;
   listen_to_page(&ui)?;
   with(&ui, |ui| {
+    ui.measure_engine();
     ui.resize()?;
+    ui.request_frame()?;
     ui.paint(ui.now())
   });
   install_worker(&ui)
