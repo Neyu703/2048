@@ -17,7 +17,7 @@ import {
   trips,
   turn,
 } from '../src/engine/game.ts'
-import { compact, createMeter, NO_FIGURES, type Meter } from '../src/engine/meter.ts'
+import { compact, perSecond, createMeter, NO_FIGURES, type Meter } from '../src/engine/meter.ts'
 import { fingerprint, playout, solve } from '../src/engine/playout.ts'
 import { fromBigInt, mix, modulo, toBigInt, word } from '../src/engine/random.ts'
 import { decode, encode } from '../src/engine/save.ts'
@@ -312,4 +312,8 @@ test('a save remembers whether the figures were shown', () => {
   expect(decode(text)?.figures).toBe(true)
   expect(decode(text.slice(0, -2))?.figures).toBe(false)
   expect(decode(`${text};p`)).toBeUndefined()
+})
+
+test('the pace of the turbo mode stays exact while it is short', () => {
+  expect([perSecond(812.4), perSecond(12_345)]).toEqual(['812/s', '12k/s'])
 })

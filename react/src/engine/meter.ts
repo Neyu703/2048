@@ -36,6 +36,10 @@ export const compact = (value: number): string => {
   return value >= 1e3 ? `${(value / 1e3).toFixed(0)}k` : value.toFixed(0)
 }
 
+/** 812/s or 12k/s. */
+export const perSecond = (value: number): string =>
+  `${value < 10_000 ? value.toFixed(0) : compact(value)}/s`
+
 const read = (frames: readonly Frame[]): Figures => {
   const count = frames.length
   if (count < ENOUGH) return NO_FIGURES

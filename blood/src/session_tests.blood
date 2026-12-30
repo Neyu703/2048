@@ -262,3 +262,24 @@ test "a screen reader hears the score and can read the board" {
     let large = dealt(8, 3)
     assert large.description() == "Board, 8 by 8. Largest tile ${large.game.largest()}, 56 cells empty."
 }
+
+test "turbo starts the solver, never slides tiles and ends with it" {
+    let solver = Solver.new()
+    let s = dealt(100, 7)
+    s.crowded = true
+    send(mut s, .ToggleSetup)
+    send(mut s, .ToggleTurbo)
+    assert !s.auto && !s.turbo
+    send(mut s, .Cancel)
+    send(mut s, .ToggleAuto)
+    assert think(mut s, mut solver) && s.crossing()
+    send(mut s, .ToggleTurbo)
+    assert s.turbo && !s.crossing()
+    assert think(mut s, mut solver) && !s.crossing()
+    send(mut s, .Move(.Left))
+    assert !s.auto && !s.turbo
+    send(mut s, .ToggleTurbo)
+    assert s.auto && s.turbo
+    send(mut s, .NewGame)
+    assert !s.auto && !s.turbo
+}

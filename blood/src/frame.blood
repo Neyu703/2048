@@ -319,12 +319,20 @@ pub fn think_once(handle: u64) -> bool {
     thought
 }
 
-/// How long the solver's move and the drawing of a frame took; the module has no clock.
-@export("note_thought")
-pub fn note_thought(handle: u64, us: u32) {
+/// How fast turbo mode is altogether; 0 when it is off.
+@export("note_pace")
+pub fn note_pace(handle: u64, moves: u32) {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
     defer { std.hot.box_put<State>(handle, move s) }
-    s.meter.thought(us.to_u64())
+    s.meter.pace = moves.to_u64()
+}
+
+/// How long the solver's moves and the drawing of a frame took; the module has no clock.
+@export("note_thought")
+pub fn note_thought(handle: u64, us: u32, moves: u32) {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.meter.thought(us.to_u64(), moves.to_u64())
 }
 
 @export("note_draw")
@@ -348,7 +356,7 @@ pub fn play_out(seed: u32, moves: u32) -> u64 {
     blood2048.playout.random_games(seed.to_u64(), moves.to_u64())
 }
 
-/// 1: the solver plays, 2: the figures are shown, 4: the dialog is open.
+/// 1: the solver plays, 2: the figures are shown, 4: the dialog is open, 8: turbo mode.
 @export("game_state")
 pub fn game_state(handle: u64) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
@@ -356,7 +364,8 @@ pub fn game_state(handle: u64) -> u32 {
     let auto: u32 = if s.model.auto { 1 } else { 0 }
     let figures: u32 = if s.model.perf_shown { 2 } else { 0 }
     let open: u32 = if s.model.setup.is_some() { 4 } else { 0 }
-    auto + figures + open
+    let turbo: u32 = if s.model.turbo { 8 } else { 0 }
+    auto + figures + open + turbo
 }
 
 /// Where the page has to put its slider and its seed field (x, y, width and height each), then the

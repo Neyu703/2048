@@ -8,11 +8,15 @@ const UNREADABLE = 'blood-2048-unreadable'
 // While the solver plays, saving every move would only cost time.
 const AUTO_SAVE_MS = 1000
 const CALM_MS = 250
+// How long the solver thinks between two frames in turbo mode: two frames of most displays, less what
+// drawing needs.
+const TURBO_MS = 30
 // Long enough for a clock that some browsers round to a millisecond.
 const ENGINE_MS = 40
 const ENGINE_MOVES = 5000
 const AUTO = 1
 const FIGURES = 2
+const TURBO = 8
 const build = new URL('.', import.meta.url).pathname.split('/').at(-2)
 const $ = (id) => document.getElementById(id)
 const [surface, size, seed, plain, board, said] = ['surface', 'size', 'seed', 'plain', 'board', 'said'].map($)
@@ -165,15 +169,27 @@ const attach = (wasm, handle) => {
   let state = 0
   let vsync = 0
   let thought = -Infinity
+  /** When turbo mode was switched on, and the moves made since. */
+  let turbo
   // The host times a frame when its callback starts; the figures want the vsync time.
   const frame = window.requestAnimationFrame.bind(window)
   window.requestAnimationFrame = (callback) => frame((time) => {
-    // The host can ask for several callbacks per frame, but the solver moves once.
-    if (state & AUTO && time !== thought && !(calm.matches && time - thought < CALM_MS)) {
+    // The host can ask for several callbacks per frame, but the solver takes one turn.
+    if (state & AUTO && time !== thought && !(calm.matches && !(state & TURBO) && time - thought < CALM_MS)) {
       const start = now()
-      if (wasm.think(handle)) {
-        wasm.note_thought(handle, us(now() - start))
+      let moves = 0
+      while (wasm.think(handle)) {
+        moves++
+        if (!(state & TURBO) || now() - start >= TURBO_MS) break
+      }
+      if (moves) {
+        wasm.note_thought(handle, us(now() - start), moves)
         thought = time
+      }
+      if (state & TURBO) {
+        turbo ??= { since: start, moves: 0 }
+        turbo.moves += moves
+        wasm.note_pace(handle, Math.round(turbo.moves * 1000 / Math.max(1, now() - turbo.since)))
       }
     }
     const start = now()
@@ -191,6 +207,11 @@ const attach = (wasm, handle) => {
       const last = state
       state = wasm.game_state(handle)
       if (state & FIGURES && !(last & FIGURES)) measure()
+      if (!(state & TURBO)) {
+        // The last pace stays to be read until the solver goes on without turbo mode.
+        if (turbo && state & AUTO) wasm.note_pace(handle, 0)
+        turbo = undefined
+      }
       showBoard()
       showDialog()
       const auto = (state & AUTO) !== 0

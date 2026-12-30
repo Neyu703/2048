@@ -329,11 +329,11 @@ fn the_solver_plays_until_stopped_and_can_be_undone() {
   let mut app = app(&session(PAIR));
   let start = app.description();
   assert!(!app.auto_step(0.0));
-  app.note_thinking(1, 1.0);
+  app.note_thinking(1, 1.0, 0.0);
   app.run(METER, 0.0);
   assert!(app.run(AUTO, 0.0) && app.auto() && app.animating(1e9));
   assert!((0..20).all(|_| app.auto_step(0.0)));
-  app.note_thinking(20, 30.0);
+  app.note_thinking(20, 30.0, 0.0);
   app.meter().unwrap().reset();
   assert!(says(&app.scene(0.0), "1.50 ms") && says(&app.scene(0.0), "Stop"));
   assert!(
@@ -457,14 +457,14 @@ fn small_tiles_slide_for_players_and_for_the_solver() {
 
   app.run(AUTO, 2000.0);
   assert!(app.auto_step(2000.0));
-  app.note_thinking(1, 50.0);
+  app.note_thinking(1, 50.0, 0.0);
   assert!(app.crossing(2200.0), "thinking does not shorten the slide");
   assert!(!app.crossing(2230.0));
   let moves = |app: &App| save::decode(&app.save()).unwrap().game.moves;
   let before = moves(&app);
   let sliding = small_tiles(&app, 2100.0);
   assert!(app.auto_step(2100.0));
-  app.note_thinking(1, 50.0);
+  app.note_thinking(1, 50.0, 0.0);
   assert_eq!(moves(&app), before + 1, "the solver does not wait");
   assert_eq!(
     small_tiles(&app, 2100.0),
@@ -505,4 +505,57 @@ fn the_dialog_names_the_build() {
   assert!(!says(&app.scene(0.0), "Build "));
   app.set_build("1a2b3c4d".to_owned());
   assert!(says(&app.scene(0.0), "Build 1a2b3c4d"));
+}
+
+#[test]
+fn turbo_starts_the_solver_and_shows_only_the_latest_board() {
+  const TURBO: Command = Command::Press(Action::Turbo);
+  let mut app = app(&session(PAIR));
+  assert_eq!(key_command("t"), Some(TURBO));
+  app.run(Command::Press(Action::Meter), 0.0);
+  assert!(!app.turbo() && app.run(TURBO, 0.0) && app.auto() && app.turbo());
+  let named = |app: &App, action| {
+    app
+      .controls()
+      .iter()
+      .any(|control| control.action == action)
+  };
+  assert!(named(&app, Action::Turbo) && !named(&app, Action::Undo));
+  for _ in 0..50 {
+    assert!(app.auto_step(0.0));
+  }
+  app.note_thinking(50, 30.0, 100.0);
+  assert_eq!(save::decode(&app.save()).unwrap().game.moves, 50);
+  let meter = app.meter().unwrap();
+  meter.frame(1000.0, 1.0);
+  assert_eq!(meter.readout()[5], ("Turbo", "500/s".to_owned()));
+  meter.set_pace(Some(12_345.0));
+  meter.reset();
+  meter.frame(2000.0, 1.0);
+  assert_eq!(meter.readout()[5].1, "12k/s");
+
+  // Off again, without stopping the solver.
+  assert!(!app.run(TURBO, 200.0) && app.auto() && !app.turbo());
+  app.run(TURBO, 300.0);
+  app.run(LEFT, 300.0);
+  assert!(!app.auto() && !app.turbo());
+  assert!(named(&app, Action::Undo));
+}
+
+#[test]
+fn turbo_plays_to_the_end_and_never_slides_small_tiles() {
+  const TURBO: Command = Command::Press(Action::Turbo);
+  let mut app = app(&session(PAIR));
+  app.run(SETUP, 0.0);
+  assert!(!app.run(TURBO, 0.0) && !app.auto(), "not behind the dialog");
+  app.set_side(100);
+  app.run(START, 0.0);
+  app.run(TURBO, 0.0);
+  assert!(app.auto_step(0.0) && !app.crossing(0.0));
+  app.run(SETUP, 0.0);
+  app.set_side(3);
+  app.run(START, 0.0);
+  app.run(TURBO, 0.0);
+  while app.auto_step(0.0) {}
+  assert!(!app.auto() && says(&app.scene(0.0), "No moves left"));
 }

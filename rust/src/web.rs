@@ -31,11 +31,12 @@ const FONT: &str = "system-ui, -apple-system, sans-serif";
 /// A save this version cannot read is put aside here before anything overwrites it.
 const UNREADABLE: &str = "rust-2048-unreadable";
 /// In tab order. The buttons of the dialog follow those of the game.
-const ACTIONS: [Action; 11] = [
+const ACTIONS: [Action; 12] = [
   Action::Meter,
   Action::KeepGoing,
   Action::NewGame,
   Action::Undo,
+  Action::Turbo,
   Action::Auto,
   Action::Setup,
   Action::Smaller,
@@ -50,6 +51,9 @@ const AUTO_SAVE_MS: f64 = 1000.0;
 const SLIDER_STEPS: f64 = 1000.0;
 /// Pause between the solver's moves for people who asked for less motion.
 const CALM_MS: f64 = 250.0;
+/// How long the solver thinks between two frames in turbo mode: two frames of most displays, less
+/// what drawing needs.
+const TURBO_MS: f64 = 30.0;
 /// Long enough for a clock that some browsers round to a millisecond.
 const ENGINE_MS: f64 = 40.0;
 const ENGINE_MOVES: u32 = 5000;
@@ -291,6 +295,7 @@ impl Ui {
       match action {
         Action::Meter => button.set_attribute("aria-pressed", flag(self.app.meter_shown()))?,
         Action::Auto => button.set_attribute("aria-pressed", flag(self.app.auto()))?,
+        Action::Turbo => button.set_attribute("aria-pressed", flag(self.app.turbo()))?,
         _ => {}
       }
     }
@@ -356,17 +361,22 @@ impl Ui {
     Ok(())
   }
 
-  /// Lets the solver make its move for this frame, if it is playing.
+  /// Lets the solver make its move for this frame, or as many as it can in turbo mode.
   fn solve(&mut self, vsync: f64) -> Result {
-    let calm = self.app.reduced_motion() && vsync - self.solved < CALM_MS;
+    let calm = self.app.reduced_motion() && !self.app.turbo() && vsync - self.solved < CALM_MS;
     if !self.app.auto() || calm {
       return Ok(());
     }
     self.solved = vsync;
     let start = self.now();
-    let goes_on = self.app.auto_step(start);
+    let mut goes_on = self.app.auto_step(start);
+    let mut moves = 1;
+    while goes_on && self.app.turbo() && self.now() - start < TURBO_MS {
+      goes_on = self.app.auto_step(start);
+      moves += 1;
+    }
     let end = self.now();
-    self.app.note_thinking(1, end - start);
+    self.app.note_thinking(moves, end - start, end);
     if !goes_on || end - self.saved >= self.save_every {
       let before = self.now();
       self.changed()?;

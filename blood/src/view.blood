@@ -106,6 +106,7 @@ fn bind_keys(mut v: ui.View<Msg>) {
     bind_letter(mut v, 'r', .NewGame)
     bind_letter(mut v, 'u', .Undo)
     bind_letter(mut v, 'p', .ToggleAuto)
+    bind_letter(mut v, 't', .ToggleTurbo)
     bind_letter(mut v, 'b', .ToggleSetup)
     bind_letter(mut v, 'f', .TogglePerf)
     v.key(.Escape, ui.Mods {}, .Cancel)
@@ -219,7 +220,13 @@ fn actions(mut v: ui.View<Msg>, s: Session, l: Layout) {
     let status = s.game.status()
     if status == .Playing {
         new_button(mut v, l.actions[0], quiet_face())
-        undo_button(mut v, s, l.actions[1], quiet_face())
+        // The solver has nothing to undo while it plays.
+        if s.auto {
+            let face = if s.turbo { loud_face() } else { quiet_face() }
+            button(mut v, "turbo", "Turbo", "Turbo", l.actions[1], face, true, .ToggleTurbo)
+        } else {
+            undo_button(mut v, s, l.actions[1], quiet_face())
+        }
     }
     if status != .Over {
         let face = if s.auto { loud_face() } else { quiet_face() }

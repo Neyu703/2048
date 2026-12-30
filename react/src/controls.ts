@@ -14,6 +14,7 @@ import {
   restarted,
   setupToggled,
   speedToggled,
+  turboToggled,
   undone,
   type SolverStep,
 } from './store/game.ts'
@@ -26,6 +27,11 @@ const ENGINE_MS = 40
 const ENGINE_MOVES = 5000
 /** Pause between the solver's moves for people who asked for less motion. */
 const CALM_MS = 250
+/**
+ * How long the solver thinks between two frames in turbo mode: two frames of most displays, less what
+ * drawing needs.
+ */
+const TURBO_MS = 30
 
 /** The drawing time of plain boards, which paint outside of React; taken by the next frame. */
 export const painting: { ms: number | undefined } = { ms: undefined }
@@ -67,6 +73,7 @@ const press = (store: AppStore, key: string, repeat: boolean): boolean => {
     r: () => store.dispatch(restarted()),
     u: () => store.dispatch(undone()),
     p: () => store.dispatch(autoToggled()),
+    t: () => store.dispatch(turboToggled()),
     b: () => store.dispatch(setupToggled()),
     f: () => toggleSpeed(store),
     escape: () => store.dispatch(cancelled()),
@@ -141,7 +148,7 @@ export const useSwipes = (): void => {
 
 const solver = createSolver()
 
-/** Lets the solver make one move per frame and times the frames while anyone wants to know. */
+/** Lets the solver make its moves for every frame and times the frames while anyone wants to know. */
 export const useFrames = (): void => {
   const store = useAppStore()
   const active = useAppSelector(({ game }) => game.auto || game.speed !== undefined)
@@ -156,27 +163,45 @@ export const useFrames = (): void => {
     let since = -Infinity
     const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
-    const solve = (): SolverStep => {
-      const { game } = store.getState().game.session
+    /** When turbo mode was switched on, and the moves made since. */
+    let turboSince: number | undefined
+    let turboMoves = 0
+
+    const solve = (turbo: boolean): SolverStep => {
       const start = performance.now()
-      const direction = solver(game)
-      const next = direction && turn(game, direction)?.game
-      thought += performance.now() - start
-      moves++
-      return { direction, game: next, solver: thought / moves }
+      if (turbo) turboSince ??= start
+      let { game } = store.getState().game.session
+      let direction: Direction | undefined
+      let end: number
+      do {
+        direction = solver(game)
+        game = (direction && turn(game, direction)?.game) ?? game
+        end = performance.now()
+        moves++
+        turboMoves++
+      } while (turbo && direction && end - start < TURBO_MS)
+      thought += end - start
+      const pace = turboSince && (turboMoves * 1000) / Math.max(1, end - turboSince)
+      // Nobody could see every move of the turbo mode, so only the latest board is shown.
+      const animated = turbo ? undefined : direction
+      return { direction: animated, game, done: !direction, solver: thought / moves, pace }
     }
 
     const onFrame = (vsync: number): void => {
       let draw = painting.ms
       painting.ms = undefined
-      const { auto, speed } = store.getState().game
+      const { auto, turbo, speed } = store.getState().game
       if (!auto) {
         thought = moves = 0
         since = -Infinity
       }
-      if (auto && !(calm.matches && vsync - since < CALM_MS)) {
+      if (!auto || !turbo) {
+        turboSince = undefined
+        turboMoves = 0
+      }
+      if (auto && !(calm.matches && !turbo && vsync - since < CALM_MS)) {
         since = vsync
-        const step = solve()
+        const step = solve(turbo)
         const start = performance.now()
         // At once instead of whenever React likes, so that the time can be measured.
         flushSync(() => store.dispatch(autoPlayed(step)))

@@ -368,6 +368,38 @@ describe('solver and figures', () => {
     expect(state().auto).toBe(false)
   }, 20_000)
 
+  test('turbo makes many moves per frame', () => {
+    const { state } = open(session(PAIR))
+    press('f')
+    press('t')
+    expect(state().auto && state().turbo).toBe(true)
+    tick(3)
+    const { moves } = state().session.game
+    expect(moves).toBeGreaterThan(6)
+    expect(screen.getByText('Turbo', { selector: 'dt' })).toBeTruthy()
+    expect(screen.getByText(/^\d+k?\/s$/)).toBeTruthy()
+    fireEvent.click(button('Turbo'))
+    expect(state().auto && !state().turbo).toBe(true)
+    expect(screen.getByText('Solver')).toBeTruthy()
+    tick()
+    expect(state().session.game.moves).toBe(moves + 1)
+    fireEvent.click(button('Turbo'))
+    press('Escape')
+    expect(button('Undo')).toBeTruthy()
+  })
+
+  test('turbo plays to the end, and not behind the dialog', () => {
+    const { state } = open(session([1, 2, 3, 4, 5, 6, 7, 8, 0]))
+    press('b')
+    press('t')
+    expect(state().auto).toBe(false)
+    press('b')
+    press('t')
+    tick(200)
+    expect(state().auto).toBe(false)
+    expect(screen.getByText('No moves left')).toBeTruthy()
+  }, 20_000)
+
   test('people who asked for less motion get fewer moves', () => {
     calm = true
     const { state } = open(session(PAIR))
@@ -399,7 +431,7 @@ describe('storage', () => {
     const { game } = store.getState().game.session
     store.dispatch({
       type: 'game/autoPlayed',
-      payload: { direction: undefined, game: { ...game, moves: 9 }, solver: 1 },
+      payload: { game: { ...game, moves: 9 }, done: false, solver: 1 },
     })
     expect(saved()).toBe(1)
     setHidden(true)

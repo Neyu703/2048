@@ -19,6 +19,7 @@ and screens are the same; only the language differs.
 | New game | New | `R` |
 | Undo the last move, new game or solver run | Undo | `U` |
 | Let the solver play | Auto | `P` |
+| Let it play as fast as it can | Auto, then Turbo | `T` |
 | Board size and seed | 4 × 4 | `B` |
 | Performance figures | Tap the title | `F` |
 
@@ -32,6 +33,10 @@ screen names the seed.
 **Solver:** on 4 × 4 an expectimax search, which usually reaches 8192; other sizes search less deeply.
 It makes one move per frame and does not wait for the tiles of large boards to finish their slide.
 Its games do not count towards the best score, and Undo returns to where it took over.
+
+**Turbo** lets the solver make as many moves as fit into 30 ms before each frame, and shows only the
+latest board. The last performance figure is then the number of moves per second. Without it the
+display sets the pace: 60 moves per second at 60 Hz.
 
 The **performance figures** are the frame rate now and on average, the 1 % low, the worst frame, the
 time needed to draw one frame, and how many moves per second the rules manage on this device, or the
@@ -47,7 +52,8 @@ button that shares a short diagnostics report.
 ## Comparing side by side
 
 On a screen at least 1024 pixels wide the start page offers [all three at once](https://neyu703.github.io/2048/compare/):
-the same size and seed, and every key goes to all of them. These games are saved apart from the
+the same size and seed, and every key goes to all of them. With Turbo each version gets the same time per frame, so the
+faster one gets further. These games are saved apart from the
 normal ones. The three share one processor core there, so a slow one slows the others down:
 compare the time for drawing and for the solver, not the frame rate.
 

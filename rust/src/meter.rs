@@ -31,6 +31,8 @@ pub struct Meter {
   engine: Option<f64>,
   /// Milliseconds the solver needs for one move, while it plays or once it has.
   solver: Option<f64>,
+  /// Moves per second in turbo mode, everything included.
+  pace: Option<f64>,
 }
 
 fn rate(frames: usize, ms: f64) -> String {
@@ -63,9 +65,15 @@ impl Meter {
     self.solver = solver;
   }
 
+  pub const fn set_pace(&mut self, pace: Option<f64>) {
+    self.pace = pace;
+  }
+
   /// Forgets every frame, for a page that was out of sight.
   pub fn reset(&mut self) {
+    let pace = self.pace;
     *self = Self::new(self.engine, self.solver);
+    self.pace = pace;
   }
 
   /// Takes one frame, shown at `vsync`, that took `draw` milliseconds to draw.
@@ -115,13 +123,21 @@ impl Meter {
     }
     let [now, average, low, worst, draw] =
       figures.map(|figure| figure.unwrap_or_else(|| "–".to_owned()));
-    let last = self.solver.map_or_else(
+    let solver = self.solver.map_or_else(
       || {
         let engine = self.engine.map_or_else(|| "–".to_owned(), compact);
         ("Moves/s", engine)
       },
       |ms| ("Solver", format!("{ms:.2} ms")),
     );
+    let last = self.pace.map_or(solver, |pace| {
+      let digits = if pace < 10_000.0 {
+        format!("{pace:.0}")
+      } else {
+        compact(pace)
+      };
+      ("Turbo", format!("{digits}/s"))
+    });
     [
       ("FPS", now),
       ("Average", average),

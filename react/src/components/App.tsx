@@ -3,7 +3,7 @@ import { toggleSpeed, useFrames, useKeyboard, useSwipes } from '../controls.ts'
 import { DIRECTIONS, statusOf } from '../engine/game.ts'
 import { bestOf } from '../engine/session.ts'
 import { sizeLabel } from '../size.ts'
-import { autoToggled, moved, restarted, setupToggled, undone } from '../store/game.ts'
+import { autoToggled, moved, restarted, setupToggled, turboToggled, undone } from '../store/game.ts'
 import { useAppDispatch, useAppSelector, useAppStore } from '../store/store.ts'
 import { variables } from '../theme.ts'
 import { Board } from './Board.tsx'
@@ -43,6 +43,7 @@ const Actions = () => {
   const dispatch = useAppDispatch()
   const { game, previous } = useAppSelector((state) => state.game.session)
   const auto = useAppSelector((state) => state.game.auto)
+  const turbo = useAppSelector((state) => state.game.turbo)
   const setup = useAppSelector((state) => state.game.setup !== undefined)
   const status = statusOf(game)
   const sizeButton = useRef<HTMLButtonElement>(null)
@@ -60,9 +61,20 @@ const Actions = () => {
           <Button name="New game" onPress={() => dispatch(restarted())}>
             New
           </Button>
-          <Button disabled={!previous} onPress={() => dispatch(undone())}>
-            Undo
-          </Button>
+          {/* The solver has nothing to undo while it plays. */}
+          {auto ? (
+            <Button
+              look={turbo ? 'loud' : 'quiet'}
+              pressed={turbo}
+              onPress={() => dispatch(turboToggled())}
+            >
+              Turbo
+            </Button>
+          ) : (
+            <Button disabled={!previous} onPress={() => dispatch(undone())}>
+              Undo
+            </Button>
+          )}
         </>
       )}
       {!setup && status !== 'over' && (

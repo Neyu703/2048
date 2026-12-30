@@ -24,6 +24,8 @@ pub struct Readout {
     pub solver_us: u64 = 0
     /// Random moves per second the rules manage on this device.
     pub engine: u64 = 0
+    /// Moves per second in turbo mode.
+    pub pace: u64 = 0
 }
 
 pub struct Meter {
@@ -42,6 +44,8 @@ pub struct Meter {
     pub engine: u64 = 0
     pub thought_us: u64 = 0
     pub thoughts: u64 = 0
+    /// Moves per second in turbo mode, everything included; 0 outside of it.
+    pub pace: u64 = 0
 }
 
 pub fn Meter.new() -> Meter { Meter { gaps: [0u32; 600], draws: [0u32; 600] } }
@@ -71,16 +75,17 @@ pub fn Meter.drawn(mut m: Meter, us: u64) {
     m.draws[(m.next + WINDOW - 1) % WINDOW] = std.num.min<u64>(us, SUSPENDED_US).to_u32()
 }
 
-/// The solver needed `us` for one more move.
-pub fn Meter.thought(mut m: Meter, us: u64) {
+/// The solver needed `us` for `moves` more moves.
+pub fn Meter.thought(mut m: Meter, us: u64, moves: u64) {
     m.thought_us += us
-    m.thoughts += 1
+    m.thoughts += moves
 }
 
 /// A new run of the solver begins.
 pub fn Meter.forget_thoughts(mut m: Meter) {
     m.thought_us = 0
     m.thoughts = 0
+    m.pace = 0
 }
 
 /// The frame at `at_ns` will be followed by another.
@@ -101,7 +106,7 @@ fn back(m: Meter, index: u64) -> u64 {
 
 pub fn Meter.read(m: Meter) -> Readout {
     let solver_us = if m.thoughts == 0 { 0u64 } else { m.thought_us / m.thoughts }
-    if m.count < ENOUGH { return Readout { solver_us, engine: m.engine } }
+    if m.count < ENOUGH { return Readout { solver_us, engine: m.engine, pace: m.pace } }
     let frames: u64 = 0
     let us: u64 = 0
     while frames < m.count && us < RECENT_US {
@@ -126,6 +131,7 @@ pub fn Meter.read(m: Meter) -> Readout {
         draw_us: drawn / m.count
         solver_us
         engine: m.engine
+        pace: m.pace
     }
 }
 
@@ -190,7 +196,10 @@ pub fn figures(r: Readout) -> Vec<Figure> {
     out.push(Figure { label: "1% low", value: or_dash("${r.low}", known) })
     out.push(Figure { label: "Worst", value: or_dash("${r.worst_ms} ms", known) })
     out.push(Figure { label: "Draw", value: or_dash(milliseconds(r.draw_us, 1), known) })
-    if r.solver_us > 0 {
+    if r.pace > 0 {
+        let value = if r.pace < 10_000 { "${r.pace}/s" } else { "${compact(r.pace)}/s" }
+        out.push(Figure { label: "Turbo", value })
+    } else if r.solver_us > 0 {
         out.push(Figure { label: "Solver", value: milliseconds(r.solver_us, 2) })
     } else {
         out.push(Figure { label: "Moves/s", value: or_dash(compact(r.engine), r.engine > 0) })

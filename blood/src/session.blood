@@ -16,6 +16,8 @@ pub enum Msg {
     KeepGoing
     /// Starts or stops the solver.
     ToggleAuto
+    /// Lets the solver make as many moves as it can between two frames.
+    ToggleTurbo
     /// Opens or closes the dialog for size and seed.
     ToggleSetup
     Smaller
@@ -67,6 +69,8 @@ pub struct Session {
     pub setup: Option<Setup> = Option.None
     /// The solver is playing.
     pub auto: bool = false
+    /// It makes as many moves as it can between two frames. Only true while it plays.
+    pub turbo: bool = false
     /// Tiles are too small for numbers. Depends on the screen, so it is not saved.
     pub crowded: bool = false
     /// The player asked for less motion.
@@ -146,6 +150,7 @@ fn move_tiles(mut s: Session, dir: Dir) -> bool {
 
 fn stop(mut s: Session) {
     s.auto = false
+    s.turbo = false
     s.revision += 1
 }
 
@@ -223,6 +228,13 @@ pub fn Session.apply(mut s: Session, msg: Msg) -> bool {
                 assist(mut s)
             }
         }
+        Msg.ToggleTurbo => {
+            if !s.auto && s.setup.is_none() && s.game.status() != .Over { assist(mut s) }
+            if s.auto {
+                s.turbo = !s.turbo
+                land(mut s)
+            }
+        }
         Msg.ToggleSetup => {
             if s.auto { stop(mut s) }
             s.setup = if s.setup.is_some() { .None } else { .Some(Setup { side: s.game.side }) }
@@ -247,6 +259,7 @@ pub fn Session.apply(mut s: Session, msg: Msg) -> bool {
         }
         Msg.NewGame => {
             s.auto = false
+            s.turbo = false
             restart(mut s, s.game.side, 0)
         }
         Msg.KeepGoing => {
@@ -267,8 +280,10 @@ pub fn Session.think(mut s: Session, mut solver: Solver) {
     }
     let trips = std.mem.take(mut s.trips)
     let departed = s.departed_ns
-    if !s.crowded || s.calm { trips.clear() }
-    if s.crowded && !s.calm && trips.is_empty() { s.game.trips(dir, mut trips) }
+    // Nobody could see every move of the turbo mode, so its tiles do not slide.
+    let slides = s.crowded && !s.calm && !s.turbo
+    if !slides { trips.clear() }
+    if slides && trips.is_empty() { s.game.trips(dir, mut trips) }
     let _ = s.game.turn(dir, mut s.ghosts)
     show(mut s)
     s.trips = move trips

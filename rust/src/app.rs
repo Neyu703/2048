@@ -43,6 +43,14 @@ struct Auto {
   ms: f64,
   /// The last move made small tiles set off.
   set_off: bool,
+  turbo: Option<Turbo>,
+}
+
+/// When turbo mode was switched on, and the moves made since.
+#[derive(Clone, Copy, Debug)]
+struct Turbo {
+  since: f64,
+  moves: u32,
 }
 
 /// Boards larger than this are described in one sentence instead of cell by cell.
@@ -76,6 +84,7 @@ pub fn key_command(key: &str) -> Option<Command> {
     "r" | "R" => Command::Press(Action::NewGame),
     "f" | "F" => Command::Press(Action::Meter),
     "p" | "P" => Command::Press(Action::Auto),
+    "t" | "T" => Command::Press(Action::Turbo),
     "b" | "B" => Command::Press(Action::Setup),
     "Escape" => Command::Press(Action::Cancel),
     "u" | "U" => Command::Press(Action::Undo),
@@ -146,6 +155,9 @@ impl App {
       self.session.figures = self.meter.is_some();
       return true;
     }
+    if command == Command::Press(Action::Turbo) {
+      return self.toggle_turbo(now);
+    }
     // Whatever the player does takes over from the solver.
     let stopped = self.auto.take().is_some();
     let changed = match command {
@@ -167,6 +179,25 @@ impl App {
     changed || stopped
   }
 
+  /// Switches turbo mode, starting the solver if it does not play yet; true if it did that.
+  fn toggle_turbo(&mut self, now: f64) -> bool {
+    let started = self.auto.is_none() && self.press(Action::Auto, false, now);
+    if let Some(auto) = &mut self.auto {
+      auto.turbo = match auto.turbo {
+        Some(_) => None,
+        None => Some(Turbo {
+          since: now,
+          moves: 0,
+        }),
+      };
+      if let Some(meter) = &mut self.meter {
+        meter.set_pace(None);
+      }
+      self.rest();
+    }
+    started
+  }
+
   fn press(&mut self, action: Action, stopped: bool, now: f64) -> bool {
     match action {
       Action::Undo if self.setup.is_some() || !self.session.undo() => return false,
@@ -178,6 +209,9 @@ impl App {
         }
         self.session.assist();
         self.auto = Some(Auto::default());
+        if let Some(meter) = &mut self.meter {
+          meter.set_pace(None);
+        }
       }
       Action::Start => {
         let Some(setup) = self.setup.take() else {
@@ -216,7 +250,7 @@ impl App {
         });
         return false;
       }
-      Action::Undo | Action::Meter => {}
+      Action::Undo | Action::Meter | Action::Turbo => {}
     }
     // A new game started by key closes the dialog as well.
     self.setup = None;
@@ -278,6 +312,10 @@ impl App {
     self.auto.is_some()
   }
 
+  pub fn turbo(&self) -> bool {
+    self.auto.is_some_and(|auto| auto.turbo.is_some())
+  }
+
   /// One move of the solver. It never waits for small tiles: they finish their slide while the game
   /// goes on, and the next slide shows the move that is then the latest. False once there is none left, which also ends its run.
   pub fn auto_step(&mut self, now: f64) -> bool {
@@ -286,9 +324,17 @@ impl App {
     }
     let solver = self.solver.get_or_insert_default();
     let Some(dir) = solver.best(&self.session.game) else {
+      if self.turbo() {
+        self.rest();
+      }
       self.auto = None;
       return false;
     };
+    if self.turbo() {
+      // Nobody could see every move, so only `note_thinking` shows the board.
+      self.session.game.turn(dir);
+      return true;
+    }
     let crowded = self.crowded();
     let sets_off = crowded && !self.crossing(now);
     if sets_off {
@@ -309,8 +355,11 @@ impl App {
     self.motion.crossing(now).is_some()
   }
 
-  /// Adds the time `moves` moves of the solver took.
-  pub fn note_thinking(&mut self, moves: u32, ms: f64) {
+  /// Adds the time `moves` moves of the solver took, which ended at `now`.
+  pub fn note_thinking(&mut self, moves: u32, ms: f64, now: f64) {
+    if self.turbo() {
+      self.rest();
+    }
     if let Some(auto) = &mut self.auto {
       // The tiles set off once the solver has made up its mind.
       if auto.set_off {
@@ -321,6 +370,12 @@ impl App {
       let average = auto.ms / f64::from(auto.moves.max(1));
       if let Some(meter) = &mut self.meter {
         meter.set_solver(Some(average));
+        if let Some(turbo) = &mut auto.turbo {
+          turbo.moves += moves;
+          meter.set_pace(Some(
+            f64::from(turbo.moves) * 1000.0 / (now - turbo.since).max(1.0),
+          ));
+        }
       }
     }
   }
@@ -367,6 +422,7 @@ impl App {
       pointer: self.pointer,
       readout: self.meter.as_ref().map(Meter::readout),
       auto: self.auto(),
+      turbo: self.turbo(),
       setup: self.setup.as_ref().map(|setup| setup.side),
       build: &self.build,
     }

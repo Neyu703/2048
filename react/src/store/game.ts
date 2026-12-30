@@ -21,6 +21,8 @@ export type Speed = Readonly<{
   engine: number
   /** Milliseconds the solver needs for one move, once it has played. */
   solver: number | undefined
+  /** Moves per second in turbo mode, everything included. */
+  pace: number | undefined
   figures: Figures
 }>
 
@@ -36,16 +38,23 @@ export type GameState = Readonly<{
   newFrom: number
   /** The solver is playing. */
   auto: boolean
+  /** It makes as many moves as it can between two frames. */
+  turbo: boolean
   setup: Setup | undefined
   /** Present while the performance figures are shown. */
   speed: Speed | undefined
 }>
 
-/** What the solver did and the milliseconds it needs on average. */
+/** What the solver did for one frame. */
 export type SolverStep = Readonly<{
+  /** Of a single move, so that it can be animated. */
   direction: Direction | undefined
-  game: Game | undefined
+  game: Game
+  /** There is no move left. */
+  done: boolean
+  /** Milliseconds it needs on average. */
   solver: number
+  pace: number | undefined
 }>
 
 export const initialState = (session: Session): GameState => ({
@@ -54,6 +63,7 @@ export const initialState = (session: Session): GameState => ({
   slide: undefined,
   newFrom: session.game.nextId,
   auto: false,
+  turbo: false,
   setup: undefined,
   speed: undefined,
 })
@@ -73,6 +83,13 @@ const start = (state: GameState, side: number, seed?: number): GameState => ({
   // Every tile of a new game may grow in.
   newFrom: 0,
 })
+
+/** Hands the game to the solver, if there is anything left to play. */
+const startSolver = (state: GameState, turbo: boolean): GameState => {
+  if (state.setup || statusOf(state.session.game) === 'over') return state
+  const speed = state.speed && { ...state.speed, pace: undefined }
+  return { ...show(state, rules.assist(state.session)), speed, auto: true, turbo }
+}
 
 const slice = createSlice({
   name: 'game',
@@ -98,19 +115,22 @@ const slice = createSlice({
         ...state.session,
         game: { ...state.session.game, keepGoing: true },
       }),
-    autoToggled: (state: GameState): GameState => {
-      if (state.auto) return { ...state, auto: false }
-      if (state.setup || statusOf(state.session.game) === 'over') return state
-      return { ...show(state, rules.assist(state.session)), auto: true }
+    autoToggled: (state: GameState): GameState =>
+      state.auto ? { ...state, auto: false } : startSolver(state, false),
+    /** Switches turbo mode, starting the solver if it does not play yet. */
+    turboToggled: (state: GameState): GameState => {
+      if (!state.auto) return startSolver(state, true)
+      const speed = state.speed && { ...state.speed, pace: undefined }
+      return { ...state, speed, turbo: !state.turbo }
     },
-    /** The solver's next position, or nothing once the game has ended. */
+    /** The solver's next position. */
     autoPlayed: (state: GameState, { payload }: PayloadAction<SolverStep>): GameState => {
-      const speed = state.speed && { ...state.speed, solver: payload.solver }
-      if (!payload.game) return { ...state, speed, auto: false }
-      const { game, direction } = payload
+      const { game, direction, done, solver, pace } = payload
+      const speed = state.speed && { ...state.speed, solver, pace }
       const slide = direction && { from: state.session.game, direction }
       const session = { ...state.session, game }
-      return { ...state, speed, session, slide, ghosts: [], newFrom: game.nextId }
+      const shown = { ...state, speed, session, slide, ghosts: [], newFrom: game.nextId }
+      return { ...shown, auto: !done }
     },
     setupToggled: (state: GameState): GameState => ({
       ...state,
@@ -130,7 +150,9 @@ const slice = createSlice({
     speedToggled: (state: GameState, { payload }: PayloadAction<number>): GameState => ({
       ...state,
       session: { ...state.session, figures: !state.speed },
-      speed: state.speed ? undefined : { engine: payload, solver: undefined, figures: NO_FIGURES },
+      speed: state.speed
+        ? undefined
+        : { engine: payload, solver: undefined, pace: undefined, figures: NO_FIGURES },
     }),
     figuresRead: (state: GameState, { payload }: PayloadAction<Figures>): GameState => ({
       ...state,
@@ -145,6 +167,7 @@ export const {
   restarted,
   keptGoing,
   autoToggled,
+  turboToggled,
   autoPlayed,
   setupToggled,
   cancelled,

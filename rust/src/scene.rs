@@ -23,6 +23,8 @@ pub enum Action {
   Meter,
   /// Starts or stops the solver.
   Auto,
+  /// Lets the solver make as many moves as it can between two frames.
+  Turbo,
   /// Opens the dialog for size and seed.
   Setup,
   Smaller,
@@ -127,6 +129,7 @@ pub struct View<'a> {
   pub readout: Option<&'a Readout>,
   /// The solver is playing.
   pub auto: bool,
+  pub turbo: bool,
   /// Side length chosen in the open dialog.
   pub setup: Option<usize>,
   pub build: &'a str,
@@ -140,6 +143,7 @@ pub const fn spoken(action: Action) -> &'static str {
     Action::Undo => "Undo",
     Action::KeepGoing => "Keep going",
     Action::Auto => "Let the solver play",
+    Action::Turbo => "Turbo",
     Action::Setup => "Board size and seed",
     Action::Smaller => "Smaller board",
     Action::Larger => "Larger board",
@@ -169,7 +173,9 @@ pub fn controls(view: &View) -> Vec<Control> {
       Action::Larger => ("+".to_owned(), view.setup < Some(MAX_SIDE)),
       Action::SameSeed => ("Same seed".to_owned(), game.seed > 0),
       Action::Start => ("Start".to_owned(), true),
-      Action::KeepGoing | Action::Cancel | Action::Meter => (spoken(action).to_owned(), true),
+      Action::KeepGoing | Action::Cancel | Action::Meter | Action::Turbo => {
+        (spoken(action).to_owned(), true)
+      }
     };
     Control {
       action,
@@ -194,6 +200,11 @@ pub fn controls(view: &View) -> Vec<Control> {
   let ([new, undo, auto, size], [first, second]) = (layout.actions, layout.choices);
   let status = session.game.status();
   out.extend(match status {
+    // The solver has nothing to undo while it plays.
+    Status::Playing if view.auto => [
+      control(Action::NewGame, new, QUIET),
+      control(Action::Turbo, undo, if view.turbo { LOUD } else { QUIET }),
+    ],
     Status::Playing => [
       control(Action::NewGame, new, QUIET),
       control(Action::Undo, undo, QUIET),

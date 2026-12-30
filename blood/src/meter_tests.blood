@@ -93,6 +93,10 @@ test "figures are rounded and carry their unit" {
     let values: [str; 6] = ["60", "59", "30", "33 ms", "1.9 ms", "1.20 ms"]
     for i in 0..6u64 { assert shown[i].value == values[i] }
     assert shown[5].label == "Solver"
+    r.pace = 812
+    assert figures(r)[5].label == "Turbo" && figures(r)[5].value == "812/s"
+    r.pace = 12_345
+    assert figures(r)[5].value == "12k/s"
     assert milliseconds(40, 2) == "0.04 ms"
     assert milliseconds(52_836, 2) == "52.84 ms"
     assert compact(950) == "950"
@@ -112,15 +116,17 @@ test "drawing times belong to frames, the solver's to its moves" {
         m.drawn(50_000)
         m.follow(i * 16_000_000)
     }
-    m.thought(1000)
-    m.thought(2000)
+    m.thought(1000, 1)
+    m.thought(5000, 3)
     m.engine = 7
     let r = m.read()
     assert r.draw_us == 2000 && r.solver_us == 1500 && r.engine == 7
     m.reset()
     assert m.read().solver_us == 1500
+    m.pace = 9
+    assert m.read().pace == 9
     m.forget_thoughts()
-    assert m.read().solver_us == 0
+    assert m.read().solver_us == 0 && m.read().pace == 0
 }
 
 test "a reset starts from an empty window" {

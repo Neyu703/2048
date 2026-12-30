@@ -288,7 +288,8 @@ test "the exports drive a whole game and reject unknown handles" {
     let _ = step_surface(h, 4_000_000, ui.engine.EV_KEY, 0, 112, 0, mut header)
     assert game_state(h) == 3
     assert think_once(h) && think_once(h)
-    note_thought(h, 900)
+    note_thought(h, 900, 1)
+    note_pace(h, 900)
     note_draw(h, 900)
     note_engine(h, 1000)
     assert is_sliding(h)
@@ -309,7 +310,8 @@ test "the exports drive a whole game and reject unknown handles" {
     seed_game(h, 1)
     set_step(h, 1)
     set_seed(h, 1)
-    note_thought(h, 1)
+    note_thought(h, 1, 1)
+    note_pace(h, 1)
     note_draw(h, 1)
     note_engine(h, 1)
 }
@@ -430,4 +432,16 @@ test "the springs of a tile are told apart, however many tiles came before it" {
         let scale = ui.key(spring_name("p", id))
         assert column != row && column != scale && row != scale
     }
+}
+
+test "the turbo button stands in for undo while the solver plays" {
+    let app = open_with(428.0, 926.0, TWO_TWOS)
+    let before = controls(mut app)
+    press(mut app, 1100, 't')
+    assert app.model.auto && app.model.turbo
+    // Undo was off and did not count.
+    assert controls(mut app) == before + 1
+    press(mut app, 1200, 'T')
+    assert app.model.auto && !app.model.turbo
+    assert controls(mut app) == before + 1
 }
