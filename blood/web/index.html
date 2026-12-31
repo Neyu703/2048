@@ -17,6 +17,16 @@
 <link rel="apple-touch-startup-image" href="../splash-1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icon-192.png">
+<!-- Otherwise each file is only asked for after the one that imports it has arrived. -->
+<link rel="modulepreload" href="glue.js">
+<link rel="modulepreload" href="update.js">
+<link rel="modulepreload" href="host.js">
+<link rel="modulepreload" href="editor.js">
+<link rel="modulepreload" href="abi.js">
+<link rel="modulepreload" href="window.js">
+<link rel="modulepreload" href="render.js">
+<link rel="modulepreload" href="trap.js">
+<link rel="preload" href="surface.wasm" as="fetch" crossorigin>
 <style>
   html, body { margin: 0; overflow: hidden; overscroll-behavior: none; background: __STAGE__; color: __TEXT__; font: 16px/1.5 system-ui, sans-serif }
   /* No scrolling, zooming by double tap, selecting or long-press menu: every gesture belongs to the game. */
