@@ -122,8 +122,9 @@ export const newGame = (side: number, seed: number, firstId = 1): Game => {
 
 /** Slides and adds the tiles that merges consume to `ghosts`, if anyone wants them. */
 const slideInto = (game: Game, direction: Direction, ghosts?: Ghost[]): Game | undefined => {
-  const { side } = game
-  const cells = new Uint8Array(game.cells.length)
+  // Read once: in a reducer `game` is a draft, and every access through it costs.
+  const { side, cells: from, ids: fromIds } = game
+  const cells = new Uint8Array(from.length)
   const ids = new Uint32Array(cells.length)
   const [start, line, step] = walk(side, direction)
   let { score, won, nextId } = game
@@ -134,9 +135,9 @@ const slideInto = (game: Game, direction: Direction, ghosts?: Ghost[]): Game | u
     /** Exponent of the last placed tile while it may still merge. */
     let open = 0
     for (let pos = 0, at = first; pos < side; pos++, at += step) {
-      const exponent = game.cells[at]!
+      const exponent = from[at]!
       if (exponent === 0) continue
-      const id = game.ids[at]!
+      const id = fromIds[at]!
       if (exponent === open && exponent < MAX_EXPONENT) {
         const to = place - step
         ghosts?.push({ id: ids[to]!, exponent, to }, { id, exponent, to })

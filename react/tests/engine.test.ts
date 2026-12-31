@@ -164,6 +164,24 @@ describe('session', () => {
   })
 })
 
+describe('large boards', () => {
+  test('play the same turn without recording what merged', () => {
+    const start = restart(newSession(3), 21, 9)
+    const played = play(start, 'up')!
+    expect(played.ghosts).toEqual([])
+    expect(played.session.game).toEqual(turn(start.game, 'up')!.game)
+  })
+
+  test('refuse a move that changes nothing', () => {
+    const start = restart(newSession(3), 21, 9)
+    const up = {
+      ...start,
+      game: { ...start.game, cells: start.game.cells.map((_, at) => (at ? 0 : 1)) },
+    }
+    expect(play(up, 'up')).toBeUndefined()
+  })
+})
+
 describe('save', () => {
   test('survives a round trip', () => {
     const played = play(restart(newSession(3), 20, 9), 'up')!.session

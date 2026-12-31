@@ -1,5 +1,7 @@
 /** Everything around one game: best score per board size and one-step undo. */
+import { READABLE_SIDE } from '../size.ts'
 import {
+  advance,
   countEmpty,
   newGame,
   shortSeed,
@@ -10,6 +12,7 @@ import {
   type Direction,
   type Game,
   type Ghost,
+  type Moved,
 } from './game.ts'
 import { word, xor } from './random.ts'
 
@@ -40,10 +43,20 @@ export const withBest = (session: Session): Session => {
   return { ...session, best: { ...best, [game.side]: game.score } }
 }
 
+/** A turn without the merged tiles. */
+const wholeTurn = (game: Game, direction: Direction): Moved | undefined => {
+  const next = advance(game, direction)
+  return next && { game: next, ghosts: [] }
+}
+
 /** Plays a whole turn. `undefined` if the game has ended or nothing would move. */
 export const play = (session: Session, direction: Direction): Played | undefined => {
   if (statusOf(session.game) !== 'playing') return undefined
-  const moved = turn(session.game, direction)
+  // Boards of small tiles never show what merged, and recording it takes long there.
+  const moved =
+    session.game.side > READABLE_SIDE
+      ? wholeTurn(session.game, direction)
+      : turn(session.game, direction)
   if (!moved) return undefined
   const next = { ...session, game: moved.game, previous: session.game }
   return { session: withBest(next), ghosts: moved.ghosts }
