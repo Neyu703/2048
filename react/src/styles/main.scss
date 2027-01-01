@@ -144,19 +144,17 @@ input {
   }
 }
 
-@container (max-width: 360px) and (min-height: 644px) {
-  @include stacked-header;
+// Title and scores are stacked wherever that does not make the board smaller, as in the other
+// versions: from a height of the width plus 284px. A query cannot subtract, so it goes in steps.
+$stacked: '((max-width: 276px) and (min-height: 560px))';
+
+@for $step from 35 through 152 {
+  $width: $step * 8px;
+  $stacked: '#{$stacked} or ((max-width: #{$width}) and (min-height: #{$width + 284px}))';
 }
 
-@container (max-width: 440px) and (min-height: 724px) {
-  @include stacked-header;
-}
-
-@container (max-width: 568px) and (min-height: 852px) {
-  @include stacked-header;
-}
-
-@container (max-aspect-ratio: 2 / 3) and (min-width: 568px) {
+// The board stops growing at 1200px.
+@container #{$stacked} or (min-height: 1500px) {
   @include stacked-header;
 }
 
