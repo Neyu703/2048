@@ -61,9 +61,9 @@ fn title_message(e: ui.DragEvent, swiped: bool) -> Option<Msg> {
 
 /// The wordmark with a button over it, at least a fingertip high.
 fn title(mut v: ui.View<Msg>, s: Session, l: Layout) {
-    // The four digits are 3.4 times as wide as high.
-    let height = std.num.min<f32>(l.title.h * 0.86, l.title.w / 3.4)
-    let lettering = Lettering { ux: height / 7.0, uy: height / 6.6, stroke: height / 6.0 }
+    // The same size as in the other versions.
+    let height = std.num.min<f32>(l.title.h, l.title.w * 0.4) * 0.86
+    let lettering = fit_lettering("2048", l.title.w - height / 6.0, height)
     let size = ui.Size { w: lettering_width("2048", lettering), h: lettering_height(lettering) }
     let h = std.num.max<f32>(l.title.h, TOUCH)
     let target = Rect { x: l.title.middle_x() - size.w / 2.0, y: l.title.middle_y() - h / 2.0, w: size.w, h }
